@@ -3,6 +3,7 @@ package kitchen.sink.demo.controller;
 import kitchen.sink.demo.dto.request.AttachPermissionGroupsRequest;
 import kitchen.sink.demo.dto.response.RoleResponse;
 import kitchen.sink.demo.service.impl.RolePermissionService;
+import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -21,7 +22,7 @@ public class RolePermissionController {
     }
 
     @PutMapping
-    RoleResponse replace(@PathVariable String roleName, @RequestBody AttachPermissionGroupsRequest request) {
-        return rolePermissionService.replace(roleName, request.permissionGroups());
+    ResponseEntity<RoleResponse> replace(@PathVariable String roleName, @RequestBody AttachPermissionGroupsRequest request) {
+        return ResponseEntity.ok(rolePermissionService.replace(roleName, request.permissionGroups()));
     }
 }

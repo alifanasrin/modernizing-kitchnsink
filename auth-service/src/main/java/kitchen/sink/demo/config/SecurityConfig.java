@@ -81,10 +81,12 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.POST, PUBLIC_POST).permitAll()
                         .requestMatchers(PUBLIC_ANY_METHOD).permitAll()
                         // RBAC: roles are managed with the role:update permission group (see RbacAuthoritiesConverter)
-                        .requestMatchers(HttpMethod.POST, "/roles", "/members/*/roles", "/members/*/roles/assign").hasAuthority("role:update:any")
+                        .requestMatchers(HttpMethod.POST, "/roles", "/members/*/roles/assign").hasAuthority("role:update:any")
                         .requestMatchers(HttpMethod.PUT, "/roles/*/permission-codes").hasAuthority("role:update:any")
                         // deactivating an account needs the account:deactivate group; the controller then checks self vs any scope
                         .requestMatchers(HttpMethod.POST, "/member/deactivate/*").hasAuthority("account:deactivate:self")
+                        // listing roles needs the role:view group with scope any
+                        .requestMatchers(HttpMethod.GET, "/roles").hasAuthority("role:view:any")
                         // deleting a role needs the role:delete group whatever its scope: ":self" is also granted by scope any
                         .requestMatchers(HttpMethod.DELETE, "/roles/*").hasAuthority("role:delete:self")
                         .anyRequest().authenticated())

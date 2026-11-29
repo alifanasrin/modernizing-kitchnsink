@@ -6,7 +6,7 @@ import kitchen.sink.demo.exception.AuthenticationFailedException;
 import kitchen.sink.demo.exception.GlobalExceptionHandler;
 import kitchen.sink.demo.security.JwtService;
 import kitchen.sink.demo.service.AuthService;
-import kitchen.sink.demo.service.impl.MemberService;
+import kitchen.sink.demo.service.MemberService;
 import kitchen.sink.demo.config.JwtConfig;
 import kitchen.sink.demo.config.JwtKeys;
 import kitchen.sink.demo.config.JwtProperties;
@@ -290,7 +290,7 @@ class SecurityConfigTest {
     @Tag("critical")
     void createRole_withRoleUpdatePermissionGroupAndAnyScope_is201() throws Exception {
         when(roleService.create(any())).thenReturn(new kitchen.sink.demo.dto.response.RoleResponse(
-                "Editor", List.of("pv"), "self"));
+                "Editor", List.of("profile:view"), "self"));
 
         mockMvc.perform(post("/roles").header("Authorization",
                                 "Bearer " + roleToken(List.of("ru"), kitchen.sink.demo.enumeration.Scope.ANY))
@@ -350,28 +350,9 @@ class SecurityConfigTest {
 
     @Test
     @Tag("critical")
-    void attachRole_needsTheRoleUpdatePermissionGroup() throws Exception {
-        when(memberRoleService.attach("bob@example.com", "EDITOR"))
-                .thenReturn(new kitchen.sink.demo.dto.response.MemberRolesResponse("bob@example.com", List.of("EDITOR")));
-        String body = "{\"role\":\"EDITOR\"}";
-
-        mockMvc.perform(post("/members/bob@example.com/roles").contentType(MediaType.APPLICATION_JSON).content(body))
-                .andExpect(status().isUnauthorized());
-        mockMvc.perform(post("/members/bob@example.com/roles")
-                        .header("Authorization", "Bearer " + roleToken(List.of("rv", "pu"), kitchen.sink.demo.enumeration.Scope.ANY))
-                        .contentType(MediaType.APPLICATION_JSON).content(body))
-                .andExpect(status().isForbidden());
-        mockMvc.perform(post("/members/bob@example.com/roles")
-                        .header("Authorization", "Bearer " + roleToken(List.of("ru"), kitchen.sink.demo.enumeration.Scope.ANY))
-                        .contentType(MediaType.APPLICATION_JSON).content(body))
-                .andExpect(status().isOk());
-    }
-
-    @Test
-    @Tag("critical")
     void replacePermissionGroups_needsTheRoleUpdatePermissionGroup() throws Exception {
         when(rolePermissionService.replace("EDITOR", List.of("pv")))
-                .thenReturn(new kitchen.sink.demo.dto.response.RoleResponse("EDITOR", List.of("pv"), "self"));
+                .thenReturn(new kitchen.sink.demo.dto.response.RoleResponse("EDITOR", List.of("profile:view"), "self"));
         String body = "{\"permissionGroups\":[\"pv\"]}";
 
         mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put("/roles/EDITOR/permission-codes").contentType(MediaType.APPLICATION_JSON).content(body))

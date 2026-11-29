@@ -1,0 +1,35 @@
+* { box-sizing: border-box; }
+body { margin: 0; font-family: Inter, system-ui, -apple-system, "Segoe UI", sans-serif; color: #fff; }
+.hero {
+  min-height: 100vh; display: flex; flex-direction: column; justify-content: center; gap: 16px;
+  padding: 48px 6vw;
+  background: linear-gradient(90deg, rgba(8, 10, 30, 0.78), rgba(8, 10, 30, 0.25)), url("/pages/hero.jpg") center / cover no-repeat;
+}
+.kicker { margin: 0; text-transform: uppercase; letter-spacing: 0.18em; font-size: 0.8rem; font-weight: 700; opacity: 0.85; }
+h1 { margin: 0; max-width: 620px; font-size: clamp(2.2rem, 6vw, 4rem); line-height: 1.05; letter-spacing: -0.03em; }
+.sub { margin: 0; font-size: clamp(1.05rem, 2.2vw, 1.35rem); opacity: 0.92; }
+.notice { margin: 0; padding: 10px 14px; max-width: 620px; border-radius: 8px; background: rgba(220, 53, 69, 0.85); }
+.actions { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 8px; }
+.btn { min-width: 140px; padding: 14px 28px; text-align: center; text-decoration: none; font-weight: 600; color: #fff; border: 1px solid rgba(255, 255, 255, 0.7); border-radius: 10px; }
+.btn:hover { background: rgba(255, 255, 255, 0.15); border-color: #fff; }
+.btn.primary { background: #7c86ff; border-color: #7c86ff; }
+.btn.primary:hover { background: #929aff; }
+button.btn { background: transparent; font: inherit; font-weight: 600; cursor: pointer; }
+.members { max-width: 900px; padding: 20px 24px; border-radius: 16px; border: 1px solid rgba(255, 255, 255, 0.25); background: rgba(15, 16, 40, 0.55); }
+.members h2 { margin: 0 0 12px; }
+table { width: 100%; border-collapse: collapse; font-size: 0.95rem; }
+th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid rgba(255, 255, 255, 0.15); }
+th { opacity: 0.75; font-weight: 600; }
+.pager { display: flex; gap: 16px; align-items: center; margin: 12px 0 0; }
+.pager a { color: #fff; }
+.layout { display: flex; min-height: 100vh; background: #0b0d22; }
+.layout .hero { flex: 1; }
+.sidebar { width: 320px; flex-shrink: 0; padding: 24px 20px; background: rgba(15, 16, 40, 0.95); border-right: 1px solid rgba(255, 255, 255, 0.15); overflow-y: auto; }
+.sidebar h2 { margin: 0 0 12px; }
+.btn.danger { border-color: #ff6b7a; color: #ff9aa5; }
+.btn.danger:hover { background: rgba(255, 107, 122, 0.2); }
+.notice.ok { background: rgba(40, 167, 69, 0.85); }
+@media (max-width: 800px) { .layout { flex-direction: column; } .sidebar { width: 100%; } }
+.nav { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.nav a { display: block; padding: 10px 12px; border-radius: 8px; color: #fff; text-decoration: none; font-weight: 600; }
+.nav a:hover { background: rgba(255, 255, 255, 0.15); }

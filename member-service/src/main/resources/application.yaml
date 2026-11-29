@@ -5,6 +5,19 @@ spring:
   application:
     name: member-service
 
+  cloud:
+    # Spring Cloud 2026.0.x is released for Boot 4.2.x and this service is on 4.1.2, so its version check is off
+    # (same as auth-service). Remove this when Boot moves to 4.2.
+    compatibility-verifier:
+      enabled: false
+    openfeign:
+      client:
+        config:
+          auth-service-logout:
+            # a slow auth-service must not hold the user on the page
+            connect-timeout: 2000
+            read-timeout: 3000
+
   mongodb:
     # this service's own database (not auth-service's): auth-service creates members through POST /members
     uri: ${MONGODB_URI:mongodb://localhost:27017}
@@ -16,6 +29,16 @@ spring:
 
 
 app:
+  oauth:
+    # this service is a public OAuth client of auth-service (authorization code + PKCE); the client must be registered
+    # there with exactly this redirect URI and `member-service` is not needed in its aud list for login itself
+    client-id: ${OAUTH_CLIENT_ID:5aeaf2312d8a55033ecdefcn}
+    redirect-uri: ${OAUTH_REDIRECT_URI:http://localhost:8081/oauth/callback}
+    authorize-url: ${OAUTH_AUTHORIZE_URL:http://localhost:8080/oauth2/authorize}
+    token-url: ${OAUTH_TOKEN_URL:http://localhost:8080/oauth2/token}
+    # hosted by auth-service; "Register" redirects the browser straight here, no OAuth flow
+    register-url: ${OAUTH_REGISTER_URL:http://localhost:8080/register}
+    logout-url: ${OAUTH_LOGOUT_URL:http://localhost:8080/auth/logout}
   security:
     jwt:
       # X.509 PEM public key of auth-service (the contents, not a file path); a literal \n stands for a line break.

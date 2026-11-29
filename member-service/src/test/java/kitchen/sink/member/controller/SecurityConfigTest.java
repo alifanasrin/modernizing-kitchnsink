@@ -25,7 +25,9 @@ import java.util.List;
 import static kitchen.sink.member.TestTokens.AUDIENCE;
 import static kitchen.sink.member.TestTokens.ISSUER;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -35,10 +37,11 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 /** Runs the real filter chain and the real decoder: only auth-service tokens for this service get through. */
 @WebMvcTest(MemberController.class)
-@ContextConfiguration(classes = {MemberController.class, GlobalExceptionHandler.class, SecurityConfig.class,
+@ContextConfiguration(classes = {MemberController.class, HomeController.class, GlobalExceptionHandler.class, SecurityConfig.class,
         JwtConfig.class})
-@EnableConfigurationProperties(JwtProperties.class)
-@TestPropertySource(locations = "classpath:jwt-test.properties")
+@EnableConfigurationProperties({JwtProperties.class, kitchen.sink.member.config.OAuthClientProperties.class})
+@TestPropertySource(locations = "classpath:jwt-test.properties",
+        properties = "app.oauth.register-url=http://localhost:8080/register")
 class SecurityConfigTest {
 
     @Autowired MockMvc mockMvc;
@@ -82,6 +85,66 @@ class SecurityConfigTest {
                         bearer(TestTokens.withAccess(List.of("ADMIN"), List.of("pv"), "any"))))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data[0].email").value("ann@example.com"));
+    }
+
+    @Test
+    @Tag("critical")
+    void home_withoutAValidTokenCookie_startsTheOAuthFlow() throws Exception {
+        mockMvc.perform(get("/home")).andExpect(status().isFound()).andExpect(header().string("Location", "/oauth/login"));
+        mockMvc.perform(get("/home").cookie(new jakarta.servlet.http.Cookie("access-token", TestTokens.forged())))
+                .andExpect(status().isFound()).andExpect(header().string("Location", "/oauth/login"));
+    }
+
+    @Test
+    @Tag("critical")
+    void home_showsTheMemberListOnlyWithProfileViewAny() throws Exception {
+        when(memberService.getMembers(any())).thenReturn(new PaginatedResponse<>(
+                List.of(new MemberResponse("Ann", "Lee", "1234567890", "ann@example.com")), 10, 1, 1, 1));
+
+        mockMvc.perform(get("/home").cookie(new jakarta.servlet.http.Cookie("access-token",
+                        TestTokens.withAccess(List.of("ADMIN"), List.of("pv"), "any"))))
+                .andExpect(status().isOk())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.content().string(
+                        org.hamcrest.Matchers.containsString("ann@example.com")));
+        verify(memberService).getMembers(any());
+
+        mockMvc.perform(get("/home").cookie(new jakarta.servlet.http.Cookie("access-token",
+                        TestTokens.withAccess(List.of("USER"), List.of("pv"), "self"))))
+                .andExpect(status().isOk())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.content().string(
+                        org.hamcrest.Matchers.not(org.hamcrest.Matchers.containsString("<h2>Members</h2>"))));
+        verify(memberService, org.mockito.Mockito.times(2)).findByEmail(any());
+        verifyNoMoreInteractions(memberService);
+    }
+
+    @Test
+    void home_greetsTheMemberByName_andFallsBackWhenThereIsNoMemberRecord() throws Exception {
+        String token = TestTokens.withAccess(List.of("USER"), List.of("pr"), "self");
+        when(memberService.findByEmail(any())).thenReturn(new MemberResponse("Ann", "Lee", "1234567890", "ann@example.com"));
+        org.assertj.core.api.Assertions.assertThat(page("/home", token)).contains("You are signed in as <span>Ann Lee</span>");
+
+        when(memberService.findByEmail(any())).thenThrow(new kitchen.sink.member.exception.MemberNotFoundException("x"));
+        org.assertj.core.api.Assertions.assertThat(page("/home", token)).contains("You are signed in</h1>")
+                .doesNotContain("signed in as");
+    }
+
+    private String page(String path, String token) throws Exception {
+        return mockMvc.perform(get(path).cookie(new jakarta.servlet.http.Cookie("access-token", token)))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+    }
+
+    @Test
+    void register_redirectsStraightToAuthServiceWithoutAToken() throws Exception {
+        mockMvc.perform(get("/register")).andExpect(status().isFound())
+                .andExpect(header().string("Location", "http://localhost:8080/register"));
+    }
+
+    @Test
+    @Tag("critical")
+    void home_withAValidTokenCookie_isShown_butTheApisIgnoreCookies() throws Exception {
+        jakarta.servlet.http.Cookie cookie = new jakarta.servlet.http.Cookie("access-token", TestTokens.valid());
+        mockMvc.perform(get("/home").cookie(cookie)).andExpect(status().isOk());
+        mockMvc.perform(get("/members/me").cookie(cookie)).andExpect(status().isUnauthorized());
     }
 
     @Test

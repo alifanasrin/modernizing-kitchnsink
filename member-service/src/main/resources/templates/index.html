@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Welcome to the world of Backpack</title>
+<link rel="stylesheet" href="/pages/home.css">
+</head>
+<body>
+<main class="hero">
+  <p class="kicker">Backpack Membership</p>
+  <h1>Welcome to the world of Backpack</h1>
+  <p class="sub">Register with us for world-class experiences.</p>
+  <p class="notice" role="alert" th:if="${error != null}" th:text="${error}"></p>
+  <div class="actions">
+    <a class="btn primary" href="/oauth/login">Login</a>
+    <a class="btn" href="/register">Register</a>
+  </div>
+</main>
+</body>
+</html>

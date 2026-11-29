@@ -34,13 +34,13 @@ class RolePermissionControllerTest {
     @Tag("critical")
     void replace_returns200WithTheRoleAndItsGroups() throws Exception {
         when(service.replace("EDITOR", List.of("pv", "pr")))
-                .thenReturn(new RoleResponse("EDITOR", List.of("pr", "pv"), "self"));
+                .thenReturn(new RoleResponse("EDITOR", List.of("profile:read", "profile:view"), "self"));
 
         mockMvc.perform(put("/roles/EDITOR/permission-codes").contentType(MediaType.APPLICATION_JSON)
                         .content("{\"permissionGroups\":[\"pv\",\"pr\"]}"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.name").value("EDITOR"))
-                .andExpect(jsonPath("$.permissionCodes[1]").value("pv"));
+                .andExpect(jsonPath("$.permissions[1]").value("profile:view"));
     }
 
     @Test

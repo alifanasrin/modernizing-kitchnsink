@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Backpack Membership</title>
+<link rel="stylesheet" href="/pages/home.css">
+</head>
+<body>
+<div class="layout">
+<!--<nav th:replace="~{fragments :: sidebar}"></nav>-->
+<main class="hero">
+  <p class="kicker">Backpack Membership</p>
+  <h1 th:if="${memberName == null}">You are signed in</h1>
+  <h1 th:if="${memberName != null}">You are signed in as <span th:text="${memberName}"></span></h1>
+  <p class="sub">Welcome to the world of Backpack.</p>
+  <section class="members" th:if="${members != null}">
+    <h2>Members</h2>
+    <p class="sub" th:if="${members.data().isEmpty()}">No members registered yet.</p>
+    <table th:unless="${members.data().isEmpty()}">
+      <thead><tr><th>First name</th><th>Last name</th><th>Email</th><th>Phone</th></tr></thead>
+      <tbody>
+        <tr th:each="m : ${members.data()}">
+          <td th:text="${m.firstName()}"></td>
+          <td th:text="${m.lastName()}"></td>
+          <td th:text="${m.email()}"></td>
+          <td th:text="${m.phoneNo()}"></td>
+        </tr>
+      </tbody>
+    </table>
+    <p class="pager" th:unless="${members.data().isEmpty()}">
+      <a th:if="${members.pageNo() > 1}" th:href="@{/home(pageNo=${members.pageNo() - 1})}">Previous</a>
+      <span>Page <span th:text="${members.pageNo()}"></span> of <span th:text="${members.totalPages()}"></span></span>
+      <a th:if="${members.pageNo() < members.totalPages()}" th:href="@{/home(pageNo=${members.pageNo() + 1})}">Next</a>
+    </p>
+  </section>
+  <form method="post" action="/oauth/logout" class="actions">
+    <button type="submit" class="btn">Logout</button>
+  </form>
+</main>
+</div>
+</body>
+</html>

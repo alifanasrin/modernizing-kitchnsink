@@ -3,9 +3,8 @@ package kitchen.sink.demo.controller;
 import kitchen.sink.demo.dto.request.RegistrationRequest;
 import kitchen.sink.demo.dto.response.RegistrationResponse;
 import kitchen.sink.demo.exception.GlobalExceptionHandler;
-import kitchen.sink.demo.exception.MemberServiceException;
 import org.springframework.http.HttpStatus;
-import kitchen.sink.demo.service.impl.MemberService;
+import kitchen.sink.demo.service.MemberService;
 import kitchen.sink.demo.exception.ForbiddenException;
 import kitchen.sink.demo.exception.NotFoundException;
 import org.springframework.security.authentication.TestingAuthenticationToken;
@@ -71,12 +70,27 @@ class MemberControllerTest {
                 .andExpect(jsonPath("$.message").value("Member Already Exist"));
     }
 
+    private static feign.FeignException feignError(int status) {
+        var request = feign.Request.create(feign.Request.HttpMethod.POST, "http://member-service/members",
+                java.util.Map.of(), new byte[0], java.nio.charset.StandardCharsets.UTF_8, null);
+        return feign.FeignException.errorStatus("createMember",
+                feign.Response.builder().status(status).request(request).headers(java.util.Map.of()).build());
+    }
+
+    @Test
+    @Tag("critical")
+    void shouldReturn409_whenMemberServiceAlreadyHasTheEmail() throws Exception {
+        when(registrationService.registerUser(any(RegistrationRequest.class))).thenThrow(feignError(409));
+
+        mockMvc.perform(post("/member/register").contentType(MediaType.APPLICATION_JSON).content(VALID_BODY))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.message").value("Member Already Exist"));
+    }
+
     @Test
     @Tag("critical")
     void shouldReturn503InTheUsualErrorBody_whenMemberServiceIsUnavailable() throws Exception {
-        when(registrationService.registerUser(any(RegistrationRequest.class))).thenThrow(new MemberServiceException(
-                HttpStatus.SERVICE_UNAVAILABLE, "Registration is temporarily unavailable, please try again later",
-                new RuntimeException("503 from member-service")));
+        when(registrationService.registerUser(any(RegistrationRequest.class))).thenThrow(feignError(503));
 
         mockMvc.perform(post("/member/register").contentType(MediaType.APPLICATION_JSON).content(VALID_BODY))
                 .andExpect(status().isServiceUnavailable())
@@ -86,9 +100,7 @@ class MemberControllerTest {
 
     @Test
     void shouldReturn500InTheUsualErrorBody_whenMemberServiceFails() throws Exception {
-        when(registrationService.registerUser(any(RegistrationRequest.class))).thenThrow(new MemberServiceException(
-                HttpStatus.INTERNAL_SERVER_ERROR, "Something went wrong, please try again later",
-                new RuntimeException("500 from member-service")));
+        when(registrationService.registerUser(any(RegistrationRequest.class))).thenThrow(feignError(500));
 
         mockMvc.perform(post("/member/register").contentType(MediaType.APPLICATION_JSON).content(VALID_BODY))
                 .andExpect(status().isInternalServerError())

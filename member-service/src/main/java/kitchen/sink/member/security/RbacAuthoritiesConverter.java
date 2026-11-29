@@ -27,7 +27,7 @@ public class RbacAuthoritiesConverter implements Converter<Jwt, Collection<Grant
     private static final String ANY = "any";
 
     /** Shortcode (the {@code pg} claim) to full permission name. */
-    private static final Map<String, String> PERMISSIONS = Map.of(
+    public static final Map<String, String> PERMISSIONS = Map.of(
             "pr", "profile:read",
             "pu", "profile:update",
             "pv", "profile:view",

@@ -3,6 +3,9 @@ package kitchen.sink.demo.service.impl;
 import kitchen.sink.demo.dto.request.RoleRequest;
 import kitchen.sink.demo.dto.response.RoleRequestErrors;
 import kitchen.sink.demo.dto.response.RoleResponse;
+import kitchen.sink.demo.dto.response.PermissionDetail;
+import kitchen.sink.demo.dto.response.RoleDetailResponse;
+import kitchen.sink.demo.entity.Permission;
 import kitchen.sink.demo.entity.Role;
 import kitchen.sink.demo.enumeration.Scope;
 import kitchen.sink.demo.exception.ConflictException;
@@ -53,6 +56,8 @@ class RoleServiceImplTest {
     void create_savesTheRoleWithItsPermissionCodes_whenTheNameIsFreeAndEveryCodeExists() {
         when(roles.findByName("Editor")).thenReturn(Optional.empty());
         when(permissionRepositoryCustom.findMissing(List.of("pv", "pr"))).thenReturn(List.of());
+        when(permissionRepositoryCustom.findByShortcodeIn(List.of("pv", "pr"))).thenReturn(List.of(
+                permission("profile:view", "pv", "View profiles"), permission("profile:read", "pr", "Read own profile")));
 
         RoleResponse response = service.create(request);
 
@@ -64,7 +69,7 @@ class RoleServiceImplTest {
         // the injected clock stamps the role, not the system time
         assertThat(saved.getValue().getCreatedAt()).isEqualTo(NOW);
         assertThat(saved.getValue().getUpdatedAt()).isEqualTo(NOW);
-        assertThat(response).isEqualTo(new RoleResponse("Editor", List.of("pv", "pr"), "self"));
+        assertThat(response).isEqualTo(new RoleResponse("Editor", List.of("profile:view", "profile:read"), "self"));
     }
 
     @Test
@@ -99,6 +104,54 @@ class RoleServiceImplTest {
     void create_runsInOneTransaction() throws Exception {
         assertThat(RoleServiceImpl.class.getMethod("create", RoleRequest.class)
                 .isAnnotationPresent(org.springframework.transaction.annotation.Transactional.class)).isTrue();
+    }
+
+    private static Permission permission(String name, String code, String description) {
+        return new Permission("p-" + code, name, code, description, NOW, NOW);
+    }
+
+    @Test
+    @Tag("critical")
+    void list_returnsEveryRoleWithTheFullDetailsOfItsPermissions_readFromOneQuery() {
+        Role editor = new Role("r1", "EDITOR", Scope.SELF, List.of("pv", "pr"), NOW, NOW);
+        Role admin = new Role("r2", "ADMIN", Scope.ANY, List.of("pv", "ru"), NOW, NOW);
+        when(roles.findAll()).thenReturn(List.of(editor, admin));
+        when(permissionRepositoryCustom.findByShortcodeIn(java.util.Set.of("pv", "pr", "ru"))).thenReturn(List.of(
+                permission("profile:view", "pv", "View profiles"), permission("profile:read", "pr", "Read own profile"),
+                permission("role:update", "ru", "Change roles")));
+
+        List<RoleDetailResponse> result = service.list();
+
+        assertThat(result).containsExactly(
+                new RoleDetailResponse("EDITOR", "self", List.of(
+                        new PermissionDetail("profile:view", "pv", "View profiles"),
+                        new PermissionDetail("profile:read", "pr", "Read own profile")), NOW, NOW),
+                new RoleDetailResponse("ADMIN", "any", List.of(
+                        new PermissionDetail("profile:view", "pv", "View profiles"),
+                        new PermissionDetail("role:update", "ru", "Change roles")), NOW, NOW));
+        verify(permissionRepositoryCustom).findByShortcodeIn(any());
+    }
+
+    @Test
+    void list_leavesOutACodeWithNoPermissionDocument_andShowsNoPermissionsForARoleWithNoCodes() {
+        Role stale = new Role("r1", "STALE", Scope.SELF, List.of("pv", "zz"), NOW, NOW);
+        Role empty = new Role("r2", "EMPTY", Scope.SELF, null, NOW, NOW);
+        when(roles.findAll()).thenReturn(List.of(stale, empty));
+        when(permissionRepositoryCustom.findByShortcodeIn(java.util.Set.of("pv", "zz")))
+                .thenReturn(List.of(permission("profile:view", "pv", "View profiles")));
+
+        List<RoleDetailResponse> result = service.list();
+
+        assertThat(result).extracting(RoleDetailResponse::name).containsExactly("STALE", "EMPTY");
+        assertThat(result.get(0).permissions()).containsExactly(new PermissionDetail("profile:view", "pv", "View profiles"));
+        assertThat(result.get(1).permissions()).isEmpty();
+    }
+
+    @Test
+    void list_returnsAnEmptyList_whenThereAreNoRoles() {
+        when(roles.findAll()).thenReturn(List.of());
+
+        assertThat(service.list()).isEmpty();
     }
 
     @Test

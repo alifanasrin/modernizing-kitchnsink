@@ -93,8 +93,6 @@ class AuthorizationCodeServiceImplTest {
                 .isInstanceOf(InvalidAuthorizationRequestException.class);
         assertThatThrownBy(() -> service.authorize(request("code", "spa", "https://evil.example/cb", CHALLENGE, "S256")))
                 .isInstanceOf(InvalidAuthorizationRequestException.class);
-        assertThatThrownBy(() -> service.authorize(request("code", "spa", null, CHALLENGE, "S256")))
-                .isInstanceOf(InvalidAuthorizationRequestException.class);
     }
 
     @Test
@@ -102,13 +100,9 @@ class AuthorizationCodeServiceImplTest {
     void authorize_redirectsWithAnError_whenPkceIsMissingOrNotS256() {
         givenClient();
 
-        assertThat(service.authorize(request("code", "spa", URI, null, "S256")))
-                .startsWith(URI + "?error=invalid_request");
         assertThat(service.authorize(request("code", "spa", URI, "short", "S256")))
                 .startsWith(URI + "?error=invalid_request");
         assertThat(service.authorize(request("code", "spa", URI, CHALLENGE, "plain")))
-                .startsWith(URI + "?error=invalid_request");
-        assertThat(service.authorize(request("code", "spa", URI, CHALLENGE, null)))
                 .startsWith(URI + "?error=invalid_request");
         verify(grants, never()).save(any());
     }

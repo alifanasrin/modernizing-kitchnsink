@@ -124,6 +124,32 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
   /roles:
+    get:
+      summary: List all roles with full permission details (needs role:view with scope any)
+      responses:
+        '200':
+          description: Every role, each with its permission groups in full
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    name: {type: string}
+                    scope: {type: string, enum: [self, any]}
+                    permissions:
+                      type: array
+                      items:
+                        type: object
+                        properties:
+                          name: {type: string, example: "profile:view"}
+                          shortcode: {type: string, example: pv}
+                          description: {type: string}
+                    createdAt: {type: string, format: date-time}
+                    updatedAt: {type: string, format: date-time}
+        '401': {description: Missing or invalid token}
+        '403': {description: "The token lacks role:view with scope any"}
     post:
       summary: Create a role (needs the role:update permission group)
       requestBody:
@@ -232,34 +258,6 @@ paths:
         '400': {description: "Invalid role request: errors.invalidRoles lists every unknown role name"}
         '401': {description: Missing or invalid token}
         '403': {description: "The token lacks role:update with scope any"}
-        '404': {description: Member not found}
-  /members/{email}/roles:
-    post:
-      summary: Attach a member to a role (needs the role:update permission group)
-      parameters:
-        - {name: email, in: path, required: true, schema: {type: string}}
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              required: [role]
-              properties:
-                role: {type: string, example: EDITOR}
-      responses:
-        '200':
-          description: The member's roles after the change
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  email: {type: string}
-                  roles: {type: array, items: {type: string}}
-        '400': {description: "Invalid role request: errors.invalidRole is the unknown role name"}
-        '401': {description: Missing or invalid token}
-        '403': {description: "The token lacks the role:update permission group"}
         '404': {description: Member not found}
   /member/deactivate/{email}:
     post:

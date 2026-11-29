@@ -41,12 +41,12 @@ class RoleControllerTest {
     @Tag("critical")
     void create_returns201WithTheRoleDto() throws Exception {
         when(roleService.create(new RoleRequest("Editor", List.of("pv"), kitchen.sink.demo.enumeration.Scope.SELF)))
-                .thenReturn(new RoleResponse("Editor", List.of("pv"), "self"));
+                .thenReturn(new RoleResponse("Editor", List.of("profile:view"), "self"));
 
         mockMvc.perform(post("/roles").contentType(MediaType.APPLICATION_JSON).content(BODY))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.name").value("Editor"))
-                .andExpect(jsonPath("$.permissionCodes[0]").value("pv"))
+                .andExpect(jsonPath("$.permissions[0]").value("profile:view"))
                 .andExpect(jsonPath("$.scope").value("self"));
     }
 

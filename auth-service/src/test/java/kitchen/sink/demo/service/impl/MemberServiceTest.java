@@ -3,7 +3,6 @@ package kitchen.sink.demo.service.impl;
 import feign.FeignException;
 import feign.Request;
 import kitchen.sink.demo.client.MemberServiceClient;
-import kitchen.sink.demo.exception.MemberServiceException;
 import kitchen.sink.demo.dto.request.CreateMemberRequest;
 import kitchen.sink.demo.dto.request.RegistrationRequest;
 import kitchen.sink.demo.dto.response.RegistrationResponse;
@@ -12,6 +11,7 @@ import kitchen.sink.demo.repository.MemberRepository;
 import kitchen.sink.demo.security.PasswordPolicy;
 import kitchen.sink.demo.exception.ForbiddenException;
 import kitchen.sink.demo.exception.NotFoundException;
+import kitchen.sink.demo.service.MemberService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -22,7 +22,6 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.dao.DuplicateKeyException;
 
-import org.springframework.http.HttpStatus;
 
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
@@ -43,7 +42,7 @@ import static org.mockito.Mockito.when;
 class MemberServiceTest {
 
     @Mock
-    kitchen.sink.demo.service.DefaultRoleAssigner defaultRoleAssigner;
+    kitchen.sink.demo.service.MemberRoleService memberRoleService;
 
     @Mock
     MemberRepository memberRepository;
@@ -60,14 +59,14 @@ class MemberServiceTest {
     @Mock
     kitchen.sink.demo.repository.SessionRepository sessionRepository;
 
-    MemberService service;
+    MemberServiceImpl service;
 
     static final Instant NOW = Instant.parse("2026-11-03T10:00:00Z");
 
     @BeforeEach
     void setUp() {
-        service = new MemberService(memberRepository, passwordEncoder, passwordPolicy, memberServiceClient,
-                defaultRoleAssigner, sessionRepository, java.time.Clock.fixed(NOW, java.time.ZoneOffset.UTC));
+        service = new MemberServiceImpl(memberRepository, passwordEncoder, passwordPolicy, memberServiceClient,
+                memberRoleService, sessionRepository, java.time.Clock.fixed(NOW, java.time.ZoneOffset.UTC));
     }
 
     private static RegistrationRequest validRequest() {
@@ -90,17 +89,21 @@ class MemberServiceTest {
     @Test
     @Tag("critical")
     void shouldGiveTheNewMemberTheDefaultRole_afterMemberServiceAcceptedIt() {
-        when(memberRepository.save(any(Member.class))).thenAnswer(inv -> {
-            Member m = inv.getArgument(0);
-            org.springframework.test.util.ReflectionTestUtils.setField(m, "id", "m1");
-            return m;
-        });
-
         service.registerUser(validRequest());
 
-        org.mockito.InOrder order = org.mockito.Mockito.inOrder(memberServiceClient, defaultRoleAssigner);
+        org.mockito.InOrder order = org.mockito.Mockito.inOrder(memberServiceClient, memberRoleService);
         order.verify(memberServiceClient).createMember(any());
-        order.verify(defaultRoleAssigner).assignTo("m1");
+        order.verify(memberRoleService).assign("ann@example.com",
+                java.util.List.of(kitchen.sink.demo.constant.Constant.DEFAULT_ROLE));
+    }
+
+    @Test
+    @Tag("critical")
+    void shouldNotAssignTheDefaultRole_whenMemberServiceFails() {
+        doThrow(feignError(503)).when(memberServiceClient).createMember(any());
+
+        assertThatThrownBy(() -> service.registerUser(validRequest())).isInstanceOf(FeignException.class);
+        verifyNoInteractions(memberRoleService);
     }
 
     @Test
@@ -145,34 +148,28 @@ class MemberServiceTest {
 
     @Test
     @Tag("critical")
-    void shouldUndoRegistrationAnd503_whenMemberServiceIsUnavailable() {
+    void shouldPropagateTheFailure_whenMemberServiceIsUnavailable() {
         doThrow(feignError(503)).when(memberServiceClient).createMember(any());
 
         assertThatThrownBy(() -> service.registerUser(validRequest()))
-                .isInstanceOfSatisfying(MemberServiceException.class,
-                        e -> assertThat(e.getStatus()).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE));
-        verify(memberRepository).delete(any(Member.class));
+                .isInstanceOf(FeignException.class);
     }
 
     @Test
     @Tag("critical")
-    void shouldUndoRegistrationAnd500_whenMemberServiceFails() {
+    void shouldPropagateTheFailure_whenMemberServiceFails() {
         doThrow(feignError(500)).when(memberServiceClient).createMember(any());
 
         assertThatThrownBy(() -> service.registerUser(validRequest()))
-                .isInstanceOfSatisfying(MemberServiceException.class,
-                        e -> assertThat(e.getStatus()).isEqualTo(HttpStatus.INTERNAL_SERVER_ERROR));
-        verify(memberRepository).delete(any(Member.class));
+                .isInstanceOf(FeignException.class);
     }
 
     @Test
-    void shouldAnswer409_whenMemberServiceAlreadyHasTheEmail() {
+    void shouldPropagateTheFailure_whenMemberServiceAlreadyHasTheEmail() {
         doThrow(feignError(409)).when(memberServiceClient).createMember(any());
 
         assertThatThrownBy(() -> service.registerUser(validRequest()))
-                .isInstanceOfSatisfying(MemberServiceException.class,
-                        e -> assertThat(e.getStatus()).isEqualTo(HttpStatus.CONFLICT));
-        verify(memberRepository).delete(any(Member.class));
+                .isInstanceOf(FeignException.class);
     }
 
     @Test
@@ -260,7 +257,7 @@ class MemberServiceTest {
 
     @Test
     void deactivate_runsInOneTransaction() throws Exception {
-        org.assertj.core.api.Assertions.assertThat(MemberService.class
+        org.assertj.core.api.Assertions.assertThat(MemberServiceImpl.class
                 .getMethod("deactivate", String.class, String.class, boolean.class)
                 .isAnnotationPresent(org.springframework.transaction.annotation.Transactional.class)).isTrue();
     }

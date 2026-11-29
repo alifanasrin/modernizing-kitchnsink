@@ -5,7 +5,7 @@ import kitchen.sink.demo.dto.request.RegistrationRequest;
 import kitchen.sink.demo.dto.response.RegistrationResponse;
 import kitchen.sink.demo.enumeration.Scope;
 import kitchen.sink.demo.security.PermissionDefinition;
-import kitchen.sink.demo.service.impl.MemberService;
+import kitchen.sink.demo.service.MemberService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.ResponseEntity;

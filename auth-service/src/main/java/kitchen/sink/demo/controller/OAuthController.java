@@ -45,10 +45,10 @@ public class OAuthController {
      */
     @GetMapping("/authorize")
     ResponseEntity<Void> authorize(
-            @RequestParam(name = "response_type", required = false) @Size(max = 32) String responseType,
-            @RequestParam(name = "client_id", required = false) @Size(max = 128) String clientId,
-            @RequestParam(name = "redirect_uri", required = false) @Size(max = 2048) String redirectUri,
-            @RequestParam(name = "code_challenge", required = false) @Size(max = 128) String codeChallenge,
+            @RequestParam(name = "response_type") @Size(max = 32) String responseType,
+            @RequestParam(name = "client_id") @Size(max = 128) String clientId,
+            @RequestParam(name = "redirect_uri") @Size(max = 2048) String redirectUri,
+            @RequestParam(name = "code_challenge") @Size(max = 128) String codeChallenge,
             @RequestParam(name = "code_challenge_method", required = false) @Size(max = 16) String codeChallengeMethod,
             // RFC 6749 appendix A.5: state is 1*VSCHAR (printable ASCII)
             @RequestParam(name = "state", required = false) @Size(max = 512)

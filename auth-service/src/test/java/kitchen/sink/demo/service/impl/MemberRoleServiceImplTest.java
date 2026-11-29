@@ -54,75 +54,18 @@ class MemberRoleServiceImplTest {
 
     @Test
     @Tag("critical")
-    void attach_mapsTheMemberToTheRole_andReturnsTheRoleNamesOfTheMember() {
-        Role editor = new Role("r-editor", "EDITOR", Scope.SELF, null, null, null);
-        Role user = new Role("r-user", "USER", Scope.SELF, null, null, null);
-        when(roles.findByName("EDITOR")).thenReturn(Optional.of(editor));
-        when(members.findByEmail("ann@example.com")).thenReturn(Optional.of(ann()));
-        when(memberRoles.findByMemberId("m1")).thenReturn(List.of(
-                new MemberRole(null, "m1", "r-user", null), new MemberRole(null, "m1", "r-editor", null)));
-        when(roles.findAllById(List.of("r-user", "r-editor"))).thenReturn(List.of(editor, user));
-
-        MemberRolesResponse response = service.attach(" Ann@Example.com ", "EDITOR");
-
-        verify(memberRoles).attach("m1", "r-editor", NOW);
-        assertThat(response).isEqualTo(new MemberRolesResponse("ann@example.com", List.of("EDITOR", "USER")));
-    }
-
-    @Test
-    @Tag("critical")
-    void attach_refusesAnUnknownRole_with400InvalidRole_andTouchesNoMember() {
-        when(roles.findByName("GHOST")).thenReturn(Optional.empty());
-
-        assertThatThrownBy(() -> service.attach("ann@example.com", "GHOST"))
-                .isInstanceOf(InvalidRoleRequestException.class)
-                .satisfies(e -> assertThat(((InvalidRoleRequestException) e).getErrors().getInvalidRole()).isEqualTo("GHOST"));
-
-        verifyNoInteractions(members, memberRoles);
-    }
-
-    @Test
-    @Tag("critical")
-    void attach_treatsAMissingRoleNameAsInvalid() {
-        assertThatThrownBy(() -> service.attach("ann@example.com", null))
-                .isInstanceOf(InvalidRoleRequestException.class)
-                .satisfies(e -> assertThat(((InvalidRoleRequestException) e).getErrors().getInvalidRole()).isEmpty());
-
-        verifyNoInteractions(members, memberRoles);
-    }
-
-    @Test
-    void attach_returns404_whenThereIsNoSuchMember() {
-        when(roles.findByName("EDITOR")).thenReturn(Optional.of(new Role("r-editor", "EDITOR", Scope.SELF, null, null, null)));
-        when(members.findByEmail("nobody@example.com")).thenReturn(Optional.empty());
-
-        assertThatThrownBy(() -> service.attach("nobody@example.com", "EDITOR"))
-                .isInstanceOf(NotFoundException.class).hasMessage("Member not found");
-
-        verifyNoInteractions(memberRoles);
-    }
-
-    @Test
-    void attach_runsInOneTransaction() throws Exception {
-        org.assertj.core.api.Assertions.assertThat(
-                MemberRoleServiceImpl.class.getMethod("attach", String.class, String.class)
-                        .isAnnotationPresent(org.springframework.transaction.annotation.Transactional.class)).isTrue();
-    }
-
-    @Test
-    @Tag("critical")
     void assign_replacesAllRolesOfTheMemberWithTheList_andReturnsTheRolesAfterwards() {
         Role editor = new Role("r-editor", "EDITOR", Scope.SELF, null, null, null);
         Role admin = new Role("r-admin", "ADMIN", Scope.ANY, null, null, null);
         Role user = new Role("r-user", "USER", Scope.SELF, null, null, null);
-        when(roles.findByNameIn(java.util.Set.of("EDITOR", "ADMIN"))).thenReturn(List.of(editor, admin));
+        when(roles.findByNameIn(List.of("EDITOR", "ADMIN"))).thenReturn(List.of(editor, admin));
         when(members.findByEmail("ann@example.com")).thenReturn(Optional.of(ann()));
         when(memberRoles.findByMemberId("m1")).thenReturn(List.of(
                 new MemberRole(null, "m1", "r-user", null), new MemberRole(null, "m1", "r-editor", null),
                 new MemberRole(null, "m1", "r-admin", null)));
         when(roles.findAllById(List.of("r-user", "r-editor", "r-admin"))).thenReturn(List.of(user, editor, admin));
 
-        MemberRolesResponse response = service.assign(" Ann@Example.com ", List.of("EDITOR", "ADMIN", "EDITOR"));
+        MemberRolesResponse response = service.assign(" Ann@Example.com ", List.of("EDITOR", "ADMIN"));
 
         org.mockito.InOrder order = org.mockito.Mockito.inOrder(memberRoles);
         order.verify(memberRoles).deleteByMemberIdAndRoleIdNotIn("m1", List.of("r-editor", "r-admin"));
@@ -138,7 +81,7 @@ class MemberRoleServiceImplTest {
     @Tag("critical")
     void assign_namesEveryUnknownRole_andAssignsNothing() {
         Role editor = new Role("r-editor", "EDITOR", Scope.SELF, null, null, null);
-        when(roles.findByNameIn(java.util.Set.of("EDITOR", "GHOST", "NOPE"))).thenReturn(List.of(editor));
+        when(roles.findByNameIn(List.of("EDITOR", "GHOST", "NOPE"))).thenReturn(List.of(editor));
 
         assertThatThrownBy(() -> service.assign("ann@example.com", List.of("EDITOR", "GHOST", "NOPE")))
                 .isInstanceOf(InvalidRoleRequestException.class)
@@ -154,7 +97,7 @@ class MemberRoleServiceImplTest {
     @Test
     void assign_returns404_whenThereIsNoSuchMember() {
         Role editor = new Role("r-editor", "EDITOR", Scope.SELF, null, null, null);
-        when(roles.findByNameIn(java.util.Set.of("EDITOR"))).thenReturn(List.of(editor));
+        when(roles.findByNameIn(List.of("EDITOR"))).thenReturn(List.of(editor));
         when(members.findByEmail("nobody@example.com")).thenReturn(Optional.empty());
 
         assertThatThrownBy(() -> service.assign("nobody@example.com", List.of("EDITOR")))
@@ -166,15 +109,14 @@ class MemberRoleServiceImplTest {
     @Test
     @Tag("critical")
     void assign_withNoRoles_removesEveryRoleOfTheMember() {
+        when(roles.findByNameIn(List.of())).thenReturn(List.of());
         when(members.findByEmail("ann@example.com")).thenReturn(Optional.of(ann()));
         when(memberRoles.findByMemberId("m1")).thenReturn(List.of());
         when(roles.findAllById(List.of())).thenReturn(List.of());
 
-        for (List<String> none : java.util.Arrays.<List<String>>asList(null, List.of())) {
-            assertThat(service.assign("ann@example.com", none).roles()).isEmpty();
-        }
+        assertThat(service.assign("ann@example.com", List.of()).roles()).isEmpty();
 
-        verify(memberRoles, org.mockito.Mockito.times(2)).deleteByMemberIdAndRoleIdNotIn("m1", List.of());
+        verify(memberRoles).deleteByMemberIdAndRoleIdNotIn("m1", List.of());
         verify(memberRoles, org.mockito.Mockito.never()).attach(org.mockito.ArgumentMatchers.any(),
                 org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any());
     }

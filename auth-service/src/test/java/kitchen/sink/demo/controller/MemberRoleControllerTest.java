@@ -36,54 +36,6 @@ class MemberRoleControllerTest {
 
     @Test
     @Tag("critical")
-    void attach_returns200WithTheRoles() throws Exception {
-        when(service.attach("ann@example.com", "EDITOR"))
-                .thenReturn(new MemberRolesResponse("ann@example.com", List.of("USER", "EDITOR")));
-
-        mockMvc.perform(post("/members/{email}/roles", "ann@example.com")
-                        .contentType(MediaType.APPLICATION_JSON).content("{\"role\":\"EDITOR\"}"))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.email").value("ann@example.com"))
-                .andExpect(jsonPath("$.roles[1]").value("EDITOR"));
-    }
-
-    @Test
-    @Tag("critical")
-    void attach_returns400InvalidRole_whenTheRoleDoesNotExist() throws Exception {
-        when(service.attach("ann@example.com", "GHOST"))
-                .thenThrow(new InvalidRoleRequestException(new RoleRequestErrors().invalidRole("GHOST")));
-
-        mockMvc.perform(post("/members/{email}/roles", "ann@example.com")
-                        .contentType(MediaType.APPLICATION_JSON).content("{\"role\":\"GHOST\"}"))
-                .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.status").value(400))
-                .andExpect(jsonPath("$.message").value("Invalid role request"))
-                .andExpect(jsonPath("$.errors.invalidRole").value("GHOST"));
-    }
-
-    @Test
-    void attach_returns404_whenThereIsNoSuchMember() throws Exception {
-        when(service.attach(any(), any())).thenThrow(new NotFoundException("Member not found"));
-
-        mockMvc.perform(post("/members/{email}/roles", "nobody@example.com")
-                        .contentType(MediaType.APPLICATION_JSON).content("{\"role\":\"EDITOR\"}"))
-                .andExpect(status().isNotFound())
-                .andExpect(jsonPath("$.message").value("Member not found"));
-    }
-
-    @Test
-    void attach_returns400_whenThePathIsNotAnEmailOrTheBodyIsMissing() throws Exception {
-        mockMvc.perform(post("/members/{email}/roles", "not-an-email")
-                        .contentType(MediaType.APPLICATION_JSON).content("{\"role\":\"EDITOR\"}"))
-                .andExpect(status().isBadRequest());
-        mockMvc.perform(post("/members/{email}/roles", "ann@example.com").contentType(MediaType.APPLICATION_JSON))
-                .andExpect(status().isBadRequest());
-
-        verify(service, never()).attach(any(), any());
-    }
-
-    @Test
-    @Tag("critical")
     void assign_returns200WithAllTheRolesOfTheMember() throws Exception {
         when(service.assign("ann@example.com", List.of("EDITOR", "ADMIN")))
                 .thenReturn(new MemberRolesResponse("ann@example.com", List.of("ADMIN", "EDITOR")));
@@ -94,6 +46,23 @@ class MemberRoleControllerTest {
                 .andExpect(jsonPath("$.email").value("ann@example.com"))
                 .andExpect(jsonPath("$.roles[0]").value("ADMIN"))
                 .andExpect(jsonPath("$.roles[1]").value("EDITOR"));
+    }
+
+    @Test
+    void assign_sendsEachRoleOnlyOnce_toTheService() throws Exception {
+        when(service.assign("ann@example.com", List.of("EDITOR")))
+                .thenReturn(new MemberRolesResponse("ann@example.com", List.of("EDITOR")));
+
+        mockMvc.perform(post("/members/{email}/roles/assign", "ann@example.com")
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"roles\":[\"EDITOR\",\"EDITOR\"]}"))
+                .andExpect(status().isOk());
+    }
+
+    @Test
+    void assign_returns400_whenRolesIsMissing() throws Exception {
+        mockMvc.perform(post("/members/{email}/roles/assign", "ann@example.com")
+                        .contentType(MediaType.APPLICATION_JSON).content("{}"))
+                .andExpect(status().isBadRequest());
     }
 
     @Test

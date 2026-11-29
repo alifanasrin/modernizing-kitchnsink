@@ -28,6 +28,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.times;
@@ -80,13 +81,15 @@ class RolePermissionServiceRetryTest {
     void aWriteConflict_isRetried_eachAttemptInANewTransaction() {
         try (var ctx = context()) {
             PermissionRepository permissions = ctx.getBean(PermissionRepository.class);
-            when(ctx.getBean(RoleRepository.class).findByName("EDITOR"))
-                    .thenReturn(Optional.of(new Role("r1", "EDITOR", Scope.SELF, List.of(), NOW, NOW)));
+            when(ctx.getBean(RoleRepository.class).replacePermissionsOrThrow("EDITOR", List.of("pv"), NOW))
+                    .thenReturn(new Role("r1", "EDITOR", Scope.SELF, List.of("pv"), NOW, NOW));
+            when(permissions.findByShortcodeIn(any())).thenReturn(List.of(
+                    new kitchen.sink.demo.entity.Permission("p1", "profile:view", "pv", "View profiles", NOW, NOW)));
             doThrow(writeConflict()).doThrow(writeConflict()).doReturn(List.of()).when(permissions).findMissing(List.of("pv"));
 
             var response = ctx.getBean(RolePermissionService.class).replace("EDITOR", List.of("pv"));
 
-            assertThat(response.permissionCodes()).containsExactly("pv");
+            assertThat(response.permissions()).containsExactly("profile:view");
             verify(permissions, times(3)).findMissing(List.of("pv"));
             assertThat(BEGUN.get()).isEqualTo(3);
             assertThat(ROLLED_BACK.get()).isEqualTo(2);
@@ -99,8 +102,6 @@ class RolePermissionServiceRetryTest {
     void aPersistentWriteConflict_isGivenUpAfterThreeAttempts() {
         try (var ctx = context()) {
             PermissionRepository permissions = ctx.getBean(PermissionRepository.class);
-            when(ctx.getBean(RoleRepository.class).findByName("EDITOR"))
-                    .thenReturn(Optional.of(new Role("r1", "EDITOR", Scope.SELF, List.of(), NOW, NOW)));
             doThrow(writeConflict()).when(permissions).findMissing(List.of("pv"));
 
             assertThatThrownBy(() -> ctx.getBean(RolePermissionService.class).replace("EDITOR", List.of("pv")))
@@ -115,9 +116,9 @@ class RolePermissionServiceRetryTest {
     @Test
     void aBadRequest_isNotRetried() {
         try (var ctx = context()) {
-            when(ctx.getBean(RoleRepository.class).findByName("GHOST")).thenReturn(Optional.empty());
+            when(ctx.getBean(PermissionRepository.class).findMissing(List.of("zz"))).thenReturn(List.of("zz"));
 
-            assertThatThrownBy(() -> ctx.getBean(RolePermissionService.class).replace("GHOST", List.of()))
+            assertThatThrownBy(() -> ctx.getBean(RolePermissionService.class).replace("EDITOR", List.of("zz")))
                     .isInstanceOf(InvalidRoleRequestException.class);
 
             assertThat(BEGUN.get()).isEqualTo(1);

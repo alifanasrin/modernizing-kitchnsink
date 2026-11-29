@@ -3,6 +3,7 @@ package kitchen.sink.demo.repository.impl;
 import kitchen.sink.demo.entity.Role;
 import kitchen.sink.demo.exception.NotFoundException;
 import kitchen.sink.demo.repository.RoleRepositoryCustom;
+import org.springframework.data.mongodb.core.FindAndModifyOptions;
 import org.springframework.data.mongodb.core.MongoTemplate;
 import org.springframework.data.mongodb.core.query.Criteria;
 import org.springframework.data.mongodb.core.query.Query;
@@ -20,13 +21,14 @@ public class RoleRepositoryImpl implements RoleRepositoryCustom {
 
 
     @Override
-    public void replacePermissionsOrThrow(String roleId, java.util.List<String> permissionCodes, Instant now) {
-        long matched = mongoTemplate.updateFirst(
-                new Query(Criteria.where("_id").is(roleId)),
-                new Update().set("permissionCodes", permissionCodes).set("updatedAt", now), Role.class)
-                .getMatchedCount();
-        if (matched == 0) {
-            throw new NotFoundException("Role not found");
+    public Role replacePermissionsOrThrow(String roleName, java.util.List<String> permissionCodes, Instant now) {
+        Role role = mongoTemplate.findAndModify(
+                new Query(Criteria.where("name").is(roleName)),
+                new Update().set("permissionCodes", permissionCodes).set("updatedAt", now),
+                FindAndModifyOptions.options().returnNew(true), Role.class);
+        if (role == null) {
+            throw new NotFoundException("Role does not exist: "+ roleName);
         }
+        return role;
     }
 }

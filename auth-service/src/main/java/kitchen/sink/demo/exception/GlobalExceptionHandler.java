@@ -1,5 +1,6 @@
 package kitchen.sink.demo.exception;
 
+import feign.FeignException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.context.config.ConfigDataResourceNotFoundException;
@@ -41,7 +42,7 @@ public class GlobalExceptionHandler {
     /** Returns 400 for a role request with an unknown role and/or permission codes, each problem listed in {@code errors}. */
     @ExceptionHandler(InvalidRoleRequestException.class)
     public ResponseEntity<RoleErrorResponse> handleInvalidRoleRequest(InvalidRoleRequestException ex) {
-        log.warn("role request refused: {}", ex.getErrors());
+        log.error("role request refused: {}", ex.getErrors());
         return ResponseEntity.badRequest().body(new RoleErrorResponse(HttpStatus.BAD_REQUEST.value(),
                 ex.getMessage(), ex.getErrors(), LocalDateTime.now()));
     }
@@ -65,16 +66,29 @@ public class GlobalExceptionHandler {
         return refuse(HttpStatus.BAD_REQUEST, ex);
     }
 
-    /** Returns the status of a failed member-service call (503 or 500) in the usual error body. */
-    @ExceptionHandler(MemberServiceException.class)
-    public ResponseEntity<ErrorResponse> handleMemberService(MemberServiceException ex) {
-        log.error("registration undone, member-service call failed with {}", ex.getStatus().value(), ex);
-        return ResponseEntity.status(ex.getStatus())
-                .body(new ErrorResponse(ex.getStatus().value(), ex.getMessage(), LocalDateTime.now()));
+    /**
+     * A failed call to member-service (the only Feign client). 409 = member-service already has the email, 503 = it is
+     * unavailable or gave no answer (status -1: connection refused, timeout), anything else is a 500. The cause is only
+     * logged, never shown (it may hold member data).
+     */
+    @ExceptionHandler(FeignException.class)
+    public ResponseEntity<ErrorResponse> handleFeign(FeignException ex) {
+        log.error("error occured creating member profile with error status {} " +
+                        "and message {}" ,ex.status(), ex.getMessage());
+        HttpStatus status = ex.status() == 409 ? HttpStatus.CONFLICT
+                : (ex.status() == 503 || ex.status() == -1) ? HttpStatus.SERVICE_UNAVAILABLE
+                : HttpStatus.INTERNAL_SERVER_ERROR;
+        log.error("member-service call failed with {}, registration rolled back", ex.status(), ex);
+        String message = switch (status) {
+            case CONFLICT -> "Member Already Exist";
+            case SERVICE_UNAVAILABLE -> "Registration is temporarily unavailable, please try again later";
+            default -> "Something went wrong, please try again later";
+        };
+        return ResponseEntity.status(status).body(new ErrorResponse(status.value(), message, LocalDateTime.now()));
     }
 
     private ResponseEntity<ErrorResponse> refuse(HttpStatus status, RuntimeException ex) {
-        log.warn("request refused with {}: {}", status.value(), ex.getMessage());
+        log.error("request refused with {}: {}", status.value(), ex.getMessage());
         return ResponseEntity.status(status)
                 .body(new ErrorResponse(status.value(), ex.getMessage(), LocalDateTime.now()));
     }
@@ -83,7 +97,7 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(DuplicateKeyException.class)
     public ResponseEntity<ErrorResponse> handleDuplicateKeyException(DuplicateKeyException e) {
         // the driver message quotes the duplicated value (an email), so it is not logged
-        log.warn("duplicate key: a record with the same unique value already exists");
+        log.error("duplicate key: a record with the same unique value already exists");
         ErrorResponse body = new ErrorResponse(
                 HttpStatus.CONFLICT.value(),
                 "Member Already Exist",
@@ -95,7 +109,7 @@ public class GlobalExceptionHandler {
     /** Returns 400 for a failed parameter validation. */
     @ExceptionHandler(exception = {ConstraintViolationException.class, HttpRequestMethodNotSupportedException.class })
     public ResponseEntity<ErrorResponse> handleConstraintViolation(ConstraintViolationException ex) {
-        log.warn("constraint violation: {}", ex.getMessage());
+        log.error("constraint violation: {}", ex.getMessage());
         ErrorResponse body = new ErrorResponse(
                 HttpStatus.BAD_REQUEST.value(),
                 ex.getMessage(),
@@ -111,7 +125,7 @@ public class GlobalExceptionHandler {
                 .flatMap(r -> r.getResolvableErrors().stream())
                 .map(MessageSourceResolvable::getDefaultMessage)
                 .collect(java.util.stream.Collectors.joining(", "));
-        log.warn("invalid request parameters: {}", message);
+        log.error("invalid request parameters: {}", message);
         return ResponseEntity.badRequest()
                 .body(new ErrorResponse(400, message, LocalDateTime.now()));
     }
@@ -121,7 +135,7 @@ public class GlobalExceptionHandler {
             HttpMessageNotReadableException.class,
             MissingServletRequestParameterException.class, MethodArgumentNotValidException.class})
     public ResponseEntity<ErrorResponse> handleBadRequest(Exception ex) {
-        log.warn("bad request: {}", ex.getMessage());
+        log.error("bad request: {}", ex.getMessage());
         return ResponseEntity.badRequest()
                 .body(new ErrorResponse(400, "Malformed request", LocalDateTime.now()));
     }
