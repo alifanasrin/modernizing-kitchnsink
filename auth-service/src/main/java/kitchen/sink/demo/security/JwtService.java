@@ -33,7 +33,8 @@ public class JwtService implements AccessTokenIssuer {
     /** Signs an RS256 access token carrying the email, session id and expiry. */
     @Override
     public String issueAccessToken(String email, String sessionId, List<String> audience,
-                                   String clientId, String ipAddress, Instant now, Instant sessionExpiresAt) {
+                                   String clientId, String ipAddress, Instant now, Instant sessionExpiresAt,
+                                   Access access) {
         JwtClaimsSet.Builder builder = JwtClaimsSet.builder()
                 .issuer(properties.issuer())
                 .subject(email)
@@ -42,7 +43,10 @@ public class JwtService implements AccessTokenIssuer {
                 .id(UUID.randomUUID().toString())
                 .claim(SESSION_CLAIM, sessionId)
                 .claim(AUTHORIZED_PARTY_CLAIM, clientId)
-                .claim(IP_CLAIM, ipAddress == null ? "" : ipAddress);
+                .claim(IP_CLAIM, ipAddress == null ? "" : ipAddress)
+                .claim(ROLES_CLAIM, access.roles())
+                .claim(PERMISSION_GROUPS_CLAIM, access.permissionGroups())
+                .claim(SCOPE_CLAIM, access.scope().claim());
         if (audience != null && !audience.isEmpty()) {
             builder.audience(audience);
         }

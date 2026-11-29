@@ -14,6 +14,7 @@ export type MembersPage = {
 };
 
 export class UnauthorizedError extends Error {}
+export class ForbiddenError extends Error {}
 export class PageNotFoundError extends Error {}
 export class BadGatewayError extends Error {}
 
@@ -40,7 +41,8 @@ export async function fetchMembers(pageNo: number, pageSize: number): Promise<Me
     logger.error('members: backend unreachable', { error: e });
     throw new BadGatewayError(); // backend not reachable
   }
-  if (res.status === 401 || res.status === 403) throw new UnauthorizedError();
+  if (res.status === 401) throw new UnauthorizedError();
+  if (res.status === 403) throw new ForbiddenError();
   if (res.status === 404) throw new PageNotFoundError();
   if (!res.ok) {
     logger.error('members: backend error', { status: res.status });

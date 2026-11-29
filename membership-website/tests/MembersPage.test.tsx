@@ -18,7 +18,7 @@ vi.mock('next/image', () => ({
 }));
 
 import Page from '@/app/members/page';
-import { BadGatewayError, UnauthorizedError } from '@/lib/members';
+import { BadGatewayError, ForbiddenError, UnauthorizedError } from '@/lib/members';
 
 const show = async () => render(await Page({ searchParams: Promise.resolve({}) }));
 
@@ -46,5 +46,11 @@ describe('members page', () => {
   it('re-authenticates when unauthorised', async () => {
     fetchMembers.mockRejectedValue(new UnauthorizedError());
     await expect(show()).rejects.toThrow('NEXT_REDIRECT /api/auth/refresh?next=%2Fmembers');
+  });
+
+  it('shows the forbidden page on 403 without redirecting to login', async () => {
+    fetchMembers.mockRejectedValue(new ForbiddenError());
+    await show();
+    expect(screen.getByRole('heading', { name: /403/ })).toBeInTheDocument();
   });
 });

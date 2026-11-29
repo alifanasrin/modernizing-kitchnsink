@@ -7,6 +7,7 @@ import lombok.AllArgsConstructor;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import org.springframework.data.annotation.Id;
+import java.time.Instant;
 import org.springframework.data.mongodb.core.mapping.Document;
 import org.springframework.data.mongodb.core.mapping.Field;
 
@@ -38,9 +39,17 @@ public class Member {
     @Field(name = "last_name")
     private String lastName;
 
+    /** When the account was deactivated; null (also when the field is missing) means the account is active. */
+    @Field(name = "deactivated_at")
+    private Instant deactivatedAt;
+
     /** BCrypt hash; never the raw password. Null for members registered before passwords existed. */
     @Field(name = "password_hash")
     private String passwordHash;
+
+    public boolean active() {
+        return deactivatedAt == null;
+    }
 
     public Member(String email, String phoneNumber, String firstName, String lastName) {
         this(email, phoneNumber, firstName, lastName, null);

@@ -16,7 +16,7 @@ Next.js 15 App Router + TypeScript frontend (welcome page, members list; login a
 - The browser never calls `localhost:8080` directly; always go through a route handler or server component.
 - **Never show raw backend error JSON in the UI.** Route handlers extract a clean message (strip `field: ` prefix); 5xx and unparseable bodies get a generic message.
 - `/callback` exchanges the code for tokens and saves them as HttpOnly cookies. `lib/members.ts` reads it server-side and sends `Authorization: Bearer <token>` to `GET /members`.
-- Missing cookie or 401/403 from members → re-authenticate (refresh, else `/api/oauth/start`). Out-of-range page or backend 404 → `notFound()`.
+- Missing cookie or 401 from members → re-authenticate (refresh, else `/api/oauth/start`). 403 never redirects to login: it shows the Forbidden page (`ForbiddenView`). Out-of-range page or backend 404 → `notFound()`.
 - Every async route segment needs `loading.tsx` and `error.tsx`.
 - Use the `metadata` export for titles/SEO, not hardcoded `<title>`.
 - Backend URLs and the members first-page number are env-configurable (see README); defaults point to localhost:8080 and 1-based pages.

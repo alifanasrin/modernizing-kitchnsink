@@ -1,5 +1,6 @@
-package kitchen.sink.demo.repository;
+package kitchen.sink.demo.repository.impl;
 
+import kitchen.sink.demo.repository.SessionRepositoryCustom;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 

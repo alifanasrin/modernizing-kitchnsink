@@ -2,7 +2,7 @@ const cookieGet = vi.fn();
 vi.mock('next/headers', () => ({ cookies: async () => ({ get: cookieGet }) }));
 vi.mock('server-only', () => ({}));
 
-import { fetchMembers, UnauthorizedError } from '@/lib/members';
+import { fetchMembers, ForbiddenError, UnauthorizedError } from '@/lib/members';
 
 const fetchMock = vi.fn();
 const page = { data: [{ firstName: 'A', lastName: 'B', phoneNo: '1234567890', email: 'a@b.com' }], pageNo: 1, pageSize: 10, totalRecords: 1, totalPages: 1 };
@@ -32,10 +32,18 @@ describe('fetchMembers', () => {
     expect(result).toEqual(page);
   });
 
-  it.each([401, 403])('throws Unauthorized on %i', async (status) => {
+  it('throws Unauthorized on 401', async () => {
     cookieGet.mockReturnValue({ value: 'tok' });
-    fetchMock.mockResolvedValue(new Response('', { status }));
+    fetchMock.mockResolvedValue(new Response('', { status: 401 }));
     await expect(fetchMembers(1, 10)).rejects.toBeInstanceOf(UnauthorizedError);
+  });
+
+  it('throws Forbidden (not Unauthorized) on 403', async () => {
+    cookieGet.mockReturnValue({ value: 'tok' });
+    fetchMock.mockResolvedValue(new Response('', { status: 403 }));
+    const err = await fetchMembers(1, 10).catch((e) => e);
+    expect(err).toBeInstanceOf(ForbiddenError);
+    expect(err).not.toBeInstanceOf(UnauthorizedError);
   });
 
   it('throws a generic error on other failures', async () => {

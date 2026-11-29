@@ -11,7 +11,7 @@ Guidance for Claude Code (claude.ai/code) in this repository.
 `controller` → `service` (interface in `service/`, implementation in `service/impl/`) → `repository` → `entity`. Constructor injection, package-private controller methods, records for DTOs.
 
 - `GET /members?pageNo=&pageSize=` returns a `PaginatedResponse<MemberResponse>`. `pageNo` is 1-based (default 1, `@Min(1)`), `pageSize` default 10 (`@Min(1) @Max(50)`). Sorted by last name, then first name.
-- `GET /members/{email}` returns one member (the path variable is `@Email`, normalized by `util/EmailNormalizer`) or 404 via `MemberNotFoundException`.
+- `GET /members/me` returns the caller's own member: the email is the token's `sub` (`Principal#getName`), normalized by `util/EmailNormalizer`, or 404 via `MemberNotFoundException`. It needs `profile:read:self`.
 - Errors are handled in `exception/GlobalExceptionHandler` as `ErrorResponse` (status, message, timestamp); 401/403 from the filter chain use the same shape (`security/RestAuthenticationHandlers`).
 
 ## Security
@@ -20,7 +20,7 @@ Every endpoint needs `Authorization: Bearer <jwt>`, except `/actuator/health`. T
 
 - `config/JwtConfig` builds the decoder from `app.security.jwt.public-key` (the PEM *contents* of `JWT_PUBLIC_KEY`, same value as in auth-service; no default, the app will not start without a valid key of at least 2048 bits). It checks signature, expiry, `iss` = `app.security.jwt.issuer` (`JWT_ISSUER`) and that `aud` contains `app.security.jwt.audience` (`JWT_AUDIENCE`, default `member-service`).
 - So every `oauth_client` in auth-service must have `member-service` in its `aud` list to call this service, in addition to auth-service's own audience.
-- `SecurityConfig` is stateless (no session, CSRF off); there are no scopes or roles, any valid token for this audience may read members.
+- `SecurityConfig` is stateless (no session, CSRF off); `GET /members` (the list) needs the authority `profile:view:any`: `security/RbacAuthoritiesConverter` turns auth-service's `roles`, `pg` (permission shortcodes, same as auth-service's `PermissionDefinition`) and `scope` (`self`/`any`) claims into `ROLE_<name>` and `<permission>:<scope>` authorities (scope any also grants `:self`). `GET /members/me` needs `profile:read:self`. Tokens issued before RBAC have no such claims and get 403 on the list until they are refreshed.
 
 ## Data
 

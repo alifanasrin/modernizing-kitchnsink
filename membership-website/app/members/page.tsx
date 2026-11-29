@@ -5,7 +5,8 @@ import PageSizeSelect from './PageSizeSelect';
 import MemberShell from '../components/MemberShell';
 import { logger } from '@/lib/logger';
 import { reauthTarget } from '@/lib/session';
-import { BadGatewayError, DEFAULT_PAGE_SIZE, FIRST_PAGE, PAGE_SIZES, PageNotFoundError, UnauthorizedError, fetchMembers } from '@/lib/members';
+import ForbiddenView from '../components/ForbiddenView';
+import { BadGatewayError, ForbiddenError, DEFAULT_PAGE_SIZE, FIRST_PAGE, PAGE_SIZES, PageNotFoundError, UnauthorizedError, fetchMembers } from '@/lib/members';
 
 export const metadata: Metadata = { title: 'Members', description: 'List of members.' };
 
@@ -30,6 +31,10 @@ export default async function MembersPage({
     if (e instanceof UnauthorizedError) {
       logger.info('members: not authorised, re-authenticating', { justRefreshed: sp._r === '1' });
       redirect(reauthTarget('/members', sp._r === '1'));
+    }
+    if (e instanceof ForbiddenError) {
+      logger.warn('members: forbidden');
+      return <ForbiddenView />;
     }
     if (e instanceof PageNotFoundError) {
       logger.warn('members: page not found', { pageNo: reqPageNo, pageSize: reqPageSize });

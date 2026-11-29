@@ -1,0 +1,69 @@
+package kitchen.sink.demo.service.impl;
+
+import kitchen.sink.demo.dto.response.RoleRequestErrors;
+import kitchen.sink.demo.dto.response.RoleResponse;
+import kitchen.sink.demo.entity.Role;
+import kitchen.sink.demo.exception.InvalidRoleRequestException;
+import kitchen.sink.demo.repository.PermissionRepository;
+import kitchen.sink.demo.repository.RoleRepository;
+import kitchen.sink.demo.constant.Constant;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.dao.TransientDataAccessException;
+import org.springframework.resilience.annotation.Retryable;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.time.Clock;
+import java.util.Comparator;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Set;
+
+/**
+ * Replaces the permission groups of a role. It only orchestrates: the repositories hold the MongoDB specifics. The
+ * transaction and the retry live here: a write conflict (a transient data access error, for example with a concurrent
+ * change of the same permission or role) makes the whole transaction run again, up to 3 attempts, each in its own
+ * transaction (see {@code ResilienceConfig} for the ordering). The replace is idempotent, so a retry or a double
+ * submit ends in the same state.
+ */
+@Service
+public class RolePermissionService {
+
+    private static final Logger log = LoggerFactory.getLogger(RolePermissionService.class);
+
+    private final RoleRepository roles;
+    private final PermissionRepository permissions;
+    private final Clock clock;
+
+    public RolePermissionService(RoleRepository roles, PermissionRepository permissions, Clock clock) {
+        this.roles = roles;
+        this.permissions = permissions;
+        this.clock = clock;
+    }
+
+    /**
+     * Replaces the whole permission group list of the role with the given shortcodes; groups the request leaves out
+     * are removed. Refused with 400 ({@code invalid role} and/or {@code invalid permision group: <code>} per unknown
+     * code, all together) if the role or any code does not exist, and with 409 if the role is protected.
+     */
+    @Retryable(includes = TransientDataAccessException.class, maxRetries = 2, delay = 50, jitter = 50)
+    @Transactional
+    public RoleResponse replace(String roleName, List<String> permissionGroups) {
+        RoleRequestErrors errors = new RoleRequestErrors();
+        Role role = roles.findByName(roleName).orElse(null);
+        if (role == null) {
+            errors.invalidRole(roleName);
+        }
+        List<String> codes = permissionGroups.stream().distinct().toList();
+        errors.invalidPermissionCodes(permissions.findMissing(codes));
+        if (errors.hasErrors()) {
+            log.warn("replace permission groups refused: {}", errors);
+            throw new InvalidRoleRequestException(errors);
+        }
+        roles.replacePermissionsOrThrow(role.getId(), codes, clock.instant());
+        log.info("role {} now has {} permission group(s)", role.getId(), codes.size());
+        return new RoleResponse( role.getName(), codes, role.getScope().claim());
+    }
+
+}

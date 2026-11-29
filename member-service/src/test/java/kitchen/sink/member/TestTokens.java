@@ -39,6 +39,12 @@ public final class TestTokens {
         return token(ISSUER, List.of("other-api", AUDIENCE), Instant.now(), Duration.ofMinutes(15), PRIVATE, PUBLIC);
     }
 
+    /** A valid token carrying the RBAC claims: roles, permission group shortcodes and scope ("self" or "any"). */
+    public static String withAccess(List<String> roles, List<String> permissionGroups, String scope) {
+        return token(ISSUER, List.of(AUDIENCE), Instant.now(), Duration.ofMinutes(15), PRIVATE, PUBLIC,
+                roles, permissionGroups, scope);
+    }
+
     /** A token with the given issuer, audience and lifetime, signed with the trusted test key. */
     public static String token(String issuer, List<String> audience, Instant issuedAt, Duration ttl) {
         return token(issuer, audience, issuedAt, ttl, PRIVATE, PUBLIC);
@@ -59,6 +65,12 @@ public final class TestTokens {
 
     private static String token(String issuer, List<String> audience, Instant issuedAt, Duration ttl,
                                 RSAPrivateKey privateKey, RSAPublicKey publicKey) {
+        return token(issuer, audience, issuedAt, ttl, privateKey, publicKey, null, null, null);
+    }
+
+    private static String token(String issuer, List<String> audience, Instant issuedAt, Duration ttl,
+                                RSAPrivateKey privateKey, RSAPublicKey publicKey,
+                                List<String> roles, List<String> permissionGroups, String scope) {
         RSAKey jwk = new RSAKey.Builder(publicKey).privateKey(privateKey).build();
         NimbusJwtEncoder encoder = new NimbusJwtEncoder(new ImmutableJWKSet<>(new JWKSet(jwk)));
         JwtClaimsSet.Builder claims = JwtClaimsSet.builder()
@@ -70,6 +82,9 @@ public final class TestTokens {
                 .claim("azp", "spa");
         if (audience != null) {
             claims.audience(audience);
+        }
+        if (roles != null) {
+            claims.claim("roles", roles).claim("pg", permissionGroups).claim("scope", scope);
         }
         return encoder.encode(JwtEncoderParameters.from(JwsHeader.with(SignatureAlgorithm.RS256).build(), claims.build()))
                 .getTokenValue();

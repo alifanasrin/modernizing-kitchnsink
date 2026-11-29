@@ -10,6 +10,8 @@ import kitchen.sink.demo.dto.response.RegistrationResponse;
 import kitchen.sink.demo.entity.Member;
 import kitchen.sink.demo.repository.MemberRepository;
 import kitchen.sink.demo.security.PasswordPolicy;
+import kitchen.sink.demo.exception.ForbiddenException;
+import kitchen.sink.demo.exception.NotFoundException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -26,6 +28,7 @@ import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.Map;
 
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
@@ -37,7 +40,10 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
-class RegistrationServiceImplTest {
+class MemberServiceTest {
+
+    @Mock
+    kitchen.sink.demo.service.DefaultRoleAssigner defaultRoleAssigner;
 
     @Mock
     MemberRepository memberRepository;
@@ -51,13 +57,17 @@ class RegistrationServiceImplTest {
     @Mock
     MemberServiceClient memberServiceClient;
 
-    RegistrationServiceImpl service;
+    @Mock
+    kitchen.sink.demo.repository.SessionRepository sessionRepository;
+
+    MemberService service;
 
     static final Instant NOW = Instant.parse("2026-11-03T10:00:00Z");
 
     @BeforeEach
     void setUp() {
-        service = new RegistrationServiceImpl(memberRepository, passwordEncoder, passwordPolicy, memberServiceClient);
+        service = new MemberService(memberRepository, passwordEncoder, passwordPolicy, memberServiceClient,
+                defaultRoleAssigner, sessionRepository, java.time.Clock.fixed(NOW, java.time.ZoneOffset.UTC));
     }
 
     private static RegistrationRequest validRequest() {
@@ -75,6 +85,22 @@ class RegistrationServiceImplTest {
         assertThat(saved.getValue().getLastName()).isEqualTo("Lee");
         assertThat(saved.getValue().getEmail()).isEqualTo("ann@example.com");
         assertThat(saved.getValue().getPhoneNo()).isEqualTo("1234567890");
+    }
+
+    @Test
+    @Tag("critical")
+    void shouldGiveTheNewMemberTheDefaultRole_afterMemberServiceAcceptedIt() {
+        when(memberRepository.save(any(Member.class))).thenAnswer(inv -> {
+            Member m = inv.getArgument(0);
+            org.springframework.test.util.ReflectionTestUtils.setField(m, "id", "m1");
+            return m;
+        });
+
+        service.registerUser(validRequest());
+
+        org.mockito.InOrder order = org.mockito.Mockito.inOrder(memberServiceClient, defaultRoleAssigner);
+        order.verify(memberServiceClient).createMember(any());
+        order.verify(defaultRoleAssigner).assignTo("m1");
     }
 
     @Test
@@ -185,4 +211,57 @@ class RegistrationServiceImplTest {
         assertThat(saved.getValue().getPasswordHash()).isNotEqualTo(validRequest().password());
     }
 
+    private static Member deactivationTarget() {
+        Member m = new Member("ann@example.com", "1234567890", "Ann", "Lee", "$2a$h");
+        org.springframework.test.util.ReflectionTestUtils.setField(m, "id", "m1");
+        return m;
+    }
+
+    @Test
+    @Tag("critical")
+    void selfScope_deactivatesTheCallersOwnAccount_andDeletesTheirSessions() {
+        when(memberRepository.deactivate("ann@example.com", NOW)).thenReturn(deactivationTarget());
+
+        service.deactivate(" Ann@Example.com ", "ann@example.com", false);
+
+        verify(sessionRepository).deleteByUserId("m1");
+    }
+
+    @Test
+    @Tag("critical")
+    void selfScope_refusesAnotherAccount_with403_andTouchesNothing() {
+        assertThatThrownBy(() -> service.deactivate("bob@example.com", "ann@example.com", false))
+                .isInstanceOf(ForbiddenException.class);
+
+        verifyNoInteractions(memberRepository, sessionRepository);
+    }
+
+    @Test
+    @Tag("critical")
+    void anyScope_deactivatesSomeoneElse_withoutMatchingTheCaller() {
+        Member bob = new Member("bob@example.com", "1234567890", "Bob", "Lee", "$2a$h");
+        org.springframework.test.util.ReflectionTestUtils.setField(bob, "id", "m2");
+        when(memberRepository.deactivate("bob@example.com", NOW)).thenReturn(bob);
+
+        service.deactivate("bob@example.com", "ann@example.com", true);
+
+        verify(sessionRepository).deleteByUserId("m2");
+    }
+
+    @Test
+    void anyScope_returns404_whenThereIsNoSuchMember() {
+        when(memberRepository.deactivate("nobody@example.com", NOW)).thenReturn(null);
+
+        assertThatThrownBy(() -> service.deactivate("nobody@example.com", "ann@example.com", true))
+                .isInstanceOf(NotFoundException.class).hasMessage("Member not found");
+
+        verifyNoInteractions(sessionRepository);
+    }
+
+    @Test
+    void deactivate_runsInOneTransaction() throws Exception {
+        org.assertj.core.api.Assertions.assertThat(MemberService.class
+                .getMethod("deactivate", String.class, String.class, boolean.class)
+                .isAnnotationPresent(org.springframework.transaction.annotation.Transactional.class)).isTrue();
+    }
 }

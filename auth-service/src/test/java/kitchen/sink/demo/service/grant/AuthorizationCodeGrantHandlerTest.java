@@ -51,13 +51,14 @@ class AuthorizationCodeGrantHandlerTest {
     @Mock MemberRepository members;
     @Mock SessionService sessions;
     @Mock AccessTokenIssuer accessTokens;
+    @Mock kitchen.sink.demo.security.AccessResolver accessResolver;
     AuthorizationCodeGrantHandler service;
 
     @BeforeEach
     void setUp() {
         service = new AuthorizationCodeGrantHandler(grants, clients, members, sessions, accessTokens,
                 new kitchen.sink.demo.config.JwtProperties(null, null, "iss", null, java.time.Duration.ofMinutes(15), java.time.Duration.ofDays(7)),
-                Clock.fixed(NOW, ZoneOffset.UTC));
+                accessResolver, Clock.fixed(NOW, ZoneOffset.UTC));
     }
 
     private static TokenRequest request(String verifier) {
@@ -83,8 +84,11 @@ class AuthorizationCodeGrantHandlerTest {
         Member member = new Member("ann@example.com", "1234567890", "Ann", "Lee", "$2a$h");
         org.springframework.test.util.ReflectionTestUtils.setField(member, "id", "ABCD2345");
         when(members.findById("ABCD2345")).thenReturn(Optional.of(member));
+        kitchen.sink.demo.security.Access access = new kitchen.sink.demo.security.Access(
+                java.util.List.of("USER"), java.util.List.of("pr"), kitchen.sink.demo.enumeration.Scope.SELF);
+        when(accessResolver.resolve(member)).thenReturn(access);
         when(accessTokens.issueAccessToken(eq("ann@example.com"), anyString(), eq(java.util.List.of("api", "billing")), eq("spa"), eq("1.2.3.4"), eq(NOW),
-                eq(NOW.plus(java.time.Duration.ofDays(7))))).thenReturn("jwt");
+                eq(NOW.plus(java.time.Duration.ofDays(7))), eq(access))).thenReturn("jwt");
         when(accessTokens.accessTokenTtlSeconds(NOW, NOW.plus(java.time.Duration.ofDays(7)))).thenReturn(900L);
 
         TokenResponse tokens = service.handle(request(VERIFIER), "1.2.3.4");
@@ -98,7 +102,7 @@ class AuthorizationCodeGrantHandlerTest {
         String secret = tokens.refreshToken();
         InOrder order = inOrder(accessTokens, sessions);
         order.verify(accessTokens).issueAccessToken(eq("ann@example.com"), eq(sessionId), eq(java.util.List.of("api", "billing")), eq("spa"), eq("1.2.3.4"), eq(NOW),
-                eq(NOW.plus(java.time.Duration.ofDays(7))));
+                eq(NOW.plus(java.time.Duration.ofDays(7))), eq(access));
         order.verify(sessions).start(sessionId, "ABCD2345", "spa", TokenHasher.hash(secret), "1.2.3.4",
                 NOW.plus(java.time.Duration.ofDays(7)));
         // the session id is recorded on the grant
@@ -157,4 +161,18 @@ class AuthorizationCodeGrantHandlerTest {
         verify(sessions, never()).start(any(), any(), any(), any(), any(), any());
     }
 
+    @Test
+    @Tag("critical")
+    void handle_refusesADeactivatedMember_withoutStartingASession() {
+        givenIssuedCode();
+        when(clients.findByClientId("spa")).thenReturn(Optional.of(new OAuthClient("spa", "Web", java.util.List.of("api"), Set.of(URI))));
+        Member deactivated = new Member("ann@example.com", "1234567890", "Ann", "Lee", "$2a$h");
+        org.springframework.test.util.ReflectionTestUtils.setField(deactivated, "id", "ABCD2345");
+        org.springframework.test.util.ReflectionTestUtils.setField(deactivated, "deactivatedAt", NOW);
+        when(members.findById("ABCD2345")).thenReturn(Optional.of(deactivated));
+
+        assertThatThrownBy(() -> service.handle(request(VERIFIER), "ip")).isInstanceOf(InvalidGrantException.class);
+
+        verify(sessions, never()).start(any(), any(), any(), any(), any(), any());
+    }
 }

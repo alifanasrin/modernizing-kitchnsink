@@ -21,7 +21,7 @@ class MemberServiceApplicationTests {
     @Test
     void contextLoads_andTheMemberApisAreSecured() throws Exception {
         mockMvc.perform(get("/members")).andExpect(status().isUnauthorized());
-        mockMvc.perform(get("/members/ann@example.com")).andExpect(status().isUnauthorized());
+        mockMvc.perform(get("/members/me")).andExpect(status().isUnauthorized());
         mockMvc.perform(get("/members").header("Authorization", "Bearer " + TestTokens.forged()))
                 .andExpect(status().isUnauthorized());
     }

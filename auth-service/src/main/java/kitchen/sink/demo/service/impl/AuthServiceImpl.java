@@ -53,6 +53,10 @@ public class AuthServiceImpl implements AuthService {
         log.debug("password login attempt from {}", ipAddress);
         authorizationCodes.validate(request.requestId());
         Member member = authenticate(request.email(), request.password(), ipAddress);
+        if(!member.active()){
+            log.info("deactivated account trying to login: forbidden");
+            throw new AuthenticationFailedException("Account has been deactivated: contact administration");
+        }
         AuthorizationCodeResponse response = authorizationCodes.complete(request.requestId(), member.getId());
         log.info("password accepted for user {}, authorization code issued", member.getId());
         return response;

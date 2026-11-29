@@ -2,6 +2,7 @@ package kitchen.sink.demo.repository;
 
 import kitchen.sink.demo.entity.AuthorizationGrant;
 import kitchen.sink.demo.entity.AuthorizationGrant.Status;
+import kitchen.sink.demo.repository.impl.MongoAuthorizationGrantStore;
 import org.bson.Document;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -33,7 +34,8 @@ class MongoAuthorizationGrantStoreUnitTest {
     private static final Instant NOW = Instant.parse("2026-11-03T10:00:00Z");
 
     @Mock MongoTemplate mongoTemplate;
-    @InjectMocks MongoAuthorizationGrantStore store;
+    @InjectMocks
+    MongoAuthorizationGrantStore store;
 
     private static AuthorizationGrant grant() {
         return new AuthorizationGrant("req1", "spa", "https://app/cb", "challenge", NOW, NOW.plusSeconds(300));

@@ -2,6 +2,7 @@ package kitchen.sink.demo.repository;
 
 import kitchen.sink.demo.entity.AuthorizationGrant;
 import kitchen.sink.demo.entity.AuthorizationGrant.Status;
+import kitchen.sink.demo.repository.impl.MongoAuthorizationGrantStore;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Tag;

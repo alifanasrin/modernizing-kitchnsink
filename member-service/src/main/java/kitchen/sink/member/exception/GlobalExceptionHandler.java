@@ -14,6 +14,7 @@ import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.method.annotation.HandlerMethodValidationException;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
+import org.springframework.web.servlet.resource.NoResourceFoundException;
 
 import java.time.LocalDateTime;
 import java.util.stream.Collectors;
@@ -24,7 +25,7 @@ public class GlobalExceptionHandler {
     private static final Logger log = LoggerFactory.getLogger(GlobalExceptionHandler.class);
 
     /** Returns 404 when the requested member does not exist. */
-    @ExceptionHandler(MemberNotFoundException.class)
+    @ExceptionHandler({NoResourceFoundException.class,MemberNotFoundException.class})
     public ResponseEntity<ErrorResponse> handleMemberNotFound(MemberNotFoundException ex) {
         log.warn("request refused with 404: {}", ex.getMessage());
         return body(HttpStatus.NOT_FOUND, ex.getMessage());

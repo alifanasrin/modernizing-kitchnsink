@@ -1,7 +1,6 @@
 package kitchen.sink.member.controller;
 
 import jakarta.validation.Valid;
-import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import kitchen.sink.member.dto.request.CreateMemberRequest;
@@ -11,10 +10,10 @@ import kitchen.sink.member.dto.response.PaginatedResponse;
 import kitchen.sink.member.service.MemberService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import java.security.Principal;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
-import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -42,11 +41,14 @@ public class MemberController {
         return ResponseEntity.ok(memberService.getMembers(new MemberRequest(pageNo, pageSize)));
     }
 
-    /** Returns the member with the given email address. */
-    @GetMapping("/{email}")
-    ResponseEntity<MemberResponse> findByEmail(@PathVariable(name = "email") @Email String email) {
-        log.debug("member lookup requested");
-        return ResponseEntity.ok(memberService.findByEmail(email));
+    /**
+     * Returns the caller's own member: the email is the {@code sub} claim of the access token
+     * ({@link Principal#getName()}), never a request parameter. Needs {@code profile:read:self} (see SecurityConfig).
+     */
+    @GetMapping("/me")
+    ResponseEntity<MemberResponse> me(Principal principal) {
+        log.debug("own member requested");
+        return ResponseEntity.ok(memberService.findByEmail(principal.getName()));
     }
 
     /**

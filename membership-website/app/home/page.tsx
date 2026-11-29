@@ -2,10 +2,11 @@ import type { Metadata } from 'next';
 import { cookies } from 'next/headers';
 import Link from 'next/link';
 import { logger } from '@/lib/logger';
-import { redirect } from 'next/navigation';
+import { notFound, redirect } from 'next/navigation';
 import MemberShell from '../components/MemberShell';
+import ForbiddenView from '../components/ForbiddenView';
 import { ACCESS_COOKIE } from '@/lib/oauth';
-import { firstNameFor } from '@/lib/profile';
+import { ForbiddenError, MemberNotFoundError, ServerError, SessionExpiredError, fetchMyFirstName } from '@/lib/profile';
 import { reauthTarget } from '@/lib/session';
 
 export const metadata: Metadata = { title: 'Home', description: 'Your Backpack home.' };
@@ -19,7 +20,40 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
     redirect(reauthTarget('/home', sp._r === '1'));
   }
 
-  const firstName = await firstNameFor(token);
+  // After sign-in, load the member's own record. No record (404) -> 404 page telling them to contact the administrator.
+  let firstName: string | null = null;
+  try {
+    firstName = await fetchMyFirstName(token);
+  } catch (e) {
+    if (e instanceof MemberNotFoundError) {
+      logger.warn('home: no member record for signed-in user');
+      notFound();
+    }
+    if (e instanceof SessionExpiredError) {
+      logger.info('home: token rejected, re-authenticating');
+      redirect(reauthTarget('/home', sp._r === '1'));
+    }
+    if (e instanceof ForbiddenError) {
+      logger.warn('home: forbidden');
+      return <ForbiddenView />;
+    }
+    if (e instanceof ServerError) {
+      logger.error('home: member service error');
+      return (
+        <MemberShell>
+          <p className="hero-kicker">Error</p>
+          <h1>Bad request</h1>
+          <p className="hero-sub">Something went wrong while loading your profile. Please try again later.</p>
+          <p>
+            <Link href="/home" className="btn-secondary hero-btn">
+              Retry
+            </Link>
+          </p>
+        </MemberShell>
+      );
+    }
+    throw e;
+  }
 
   return (
     <MemberShell>

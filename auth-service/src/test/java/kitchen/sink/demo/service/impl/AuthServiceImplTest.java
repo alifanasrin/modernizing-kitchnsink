@@ -167,5 +167,4 @@ class AuthServiceImplTest {
 
         verify(sessionService, never()).revoke(any());
     }
-
 }

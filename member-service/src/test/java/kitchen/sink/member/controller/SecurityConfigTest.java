@@ -56,7 +56,7 @@ class SecurityConfigTest {
                 .andExpect(status().isUnauthorized())
                 .andExpect(header().exists("WWW-Authenticate"))
                 .andExpect(jsonPath("$.status").value(401));
-        mockMvc.perform(get("/members/ann@example.com")).andExpect(status().isUnauthorized());
+        mockMvc.perform(get("/members/me")).andExpect(status().isUnauthorized());
         verifyNoInteractions(memberService);
     }
 
@@ -74,13 +74,54 @@ class SecurityConfigTest {
 
     @Test
     @Tag("critical")
-    void aValidAuthServiceToken_isAccepted() throws Exception {
+    void aTokenWithProfileViewAny_canListMembers() throws Exception {
         when(memberService.getMembers(any())).thenReturn(new PaginatedResponse<>(
                 List.of(new MemberResponse("Ann", "Lee", "1234567890", "ann@example.com")), 10, 1, 1, 1));
 
-        mockMvc.perform(get("/members").header("Authorization", bearer(TestTokens.valid())))
+        mockMvc.perform(get("/members").header("Authorization",
+                        bearer(TestTokens.withAccess(List.of("ADMIN"), List.of("pv"), "any"))))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data[0].email").value("ann@example.com"));
+    }
+
+    @Test
+    @Tag("critical")
+    void listingMembers_isForbidden_withoutProfileViewAny() throws Exception {
+        // valid token without RBAC claims; profile:view with scope self only; any scope without profile:view
+        for (String token : List.of(TestTokens.valid(),
+                TestTokens.withAccess(List.of("USER"), List.of("pv"), "self"),
+                TestTokens.withAccess(List.of("ADMIN"), List.of("rv", "pu"), "any"),
+                TestTokens.withAccess(List.of("ADMIN"), List.of("pv"), "root"))) {
+            mockMvc.perform(get("/members").header("Authorization", bearer(token)))
+                    .andExpect(status().isForbidden())
+                    .andExpect(jsonPath("$.status").value(403));
+        }
+        verifyNoInteractions(memberService);
+    }
+
+    @Test
+    @Tag("critical")
+    void me_returnsTheMemberOfTheTokenSubject_forProfileReadSelfOrAny() throws Exception {
+        when(memberService.findByEmail("ann@example.com"))
+                .thenReturn(new MemberResponse("Ann", "Lee", "1234567890", "ann@example.com"));
+
+        for (String scope : List.of("self", "any")) {
+            mockMvc.perform(get("/members/me").header("Authorization",
+                            bearer(TestTokens.withAccess(List.of("USER"), List.of("pr"), scope))))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.email").value("ann@example.com"));
+        }
+    }
+
+    @Test
+    @Tag("critical")
+    void me_isForbidden_withoutProfileRead() throws Exception {
+        for (String token : List.of(TestTokens.valid(),
+                TestTokens.withAccess(List.of("USER"), List.of("pu", "ad"), "self"))) {
+            mockMvc.perform(get("/members/me").header("Authorization", bearer(token)))
+                    .andExpect(status().isForbidden());
+        }
+        verifyNoInteractions(memberService);
     }
 
     @Test

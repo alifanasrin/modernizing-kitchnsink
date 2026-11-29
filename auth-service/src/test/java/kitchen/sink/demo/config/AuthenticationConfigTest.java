@@ -64,4 +64,14 @@ class AuthenticationConfigTest {
         }
     }
 
+    @Test
+    @Tag("critical")
+    void deactivatedMember_isRefusedLikeAnUnknownEmail_evenWithTheRightPassword() {
+        Member member = new Member("ann@example.com", "1234567890", "Ann", "Lee", encoder.encode("s3cretPassword!"));
+        org.springframework.test.util.ReflectionTestUtils.setField(member, "deactivatedAt", java.time.Instant.now());
+        when(members.findByEmail("ann@example.com")).thenReturn(Optional.of(member));
+
+        assertThatThrownBy(() -> manager.authenticate(credentials("ann@example.com", "s3cretPassword!")))
+                .isExactlyInstanceOf(BadCredentialsException.class);
+    }
 }

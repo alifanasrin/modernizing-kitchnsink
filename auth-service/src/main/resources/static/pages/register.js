@@ -60,7 +60,7 @@
     if (Object.keys(render()).length) return;
     submit.disabled = true;
     result.hidden = true;
-    fetch('/register', {
+    fetch('/member/register', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(values())

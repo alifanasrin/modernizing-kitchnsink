@@ -5,7 +5,7 @@ Read-only member APIs, protected by the access tokens that `../auth-service` iss
 | Endpoint | Description |
 |---|---|
 | `GET /members?pageNo=1&pageSize=10` | Page of members sorted by last name, then first name (`pageSize` 1 to 50) |
-| `GET /members/{email}` | One member by email, 404 if unknown |
+| `GET /members/me` | The caller's own member (email = token `sub`), needs `profile:read:self`, 404 if unknown |
 | `GET /actuator/health` | Public health check |
 
 All other requests need `Authorization: Bearer <access token>`.

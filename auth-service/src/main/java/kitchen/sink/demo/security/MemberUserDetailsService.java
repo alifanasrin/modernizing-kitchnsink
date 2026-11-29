@@ -19,13 +19,13 @@ public class MemberUserDetailsService implements UserDetailsService {
     }
 
     /**
-     * Finds the member. One without a password (registered before passwords existed) is treated as unknown, so it
+     * Finds the member. One without a password (registered before passwords existed) or a deactivated one is treated as unknown, so it
      * gets the same refusal and the same dummy password comparison as an email that is not registered.
      */
     @Override
     public UserDetails loadUserByUsername(String email) {
         Member member = memberRepository.findByEmail(EmailNormalizer.normalize(email))
-                .filter(m -> m.getPasswordHash() != null)
+                .filter(m -> m.getPasswordHash() != null && m.active())
                 .orElseThrow(() -> new UsernameNotFoundException("no member with a password for this email"));
         return new MemberPrincipal(member);
     }

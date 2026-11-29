@@ -9,7 +9,7 @@ tags:
   - name: Registration
   - name: Authentication
 paths:
-  /register:
+  /member/register:
     post:
       tags: [Registration]
       summary: Register a new member
@@ -57,7 +57,7 @@ paths:
     get:
       tags: [Authentication]
       summary: Authorization endpoint (authorization code + PKCE); redirects the browser to the login page
-           operationId: authorize
+      operationId: authorize
       security: []
       parameters:
         - {name: response_type, in: query, required: true, schema: {type: string, enum: [code]}}
@@ -123,6 +123,158 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+  /roles:
+    post:
+      summary: Create a role (needs the role:update permission group)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, permissionGroups, scope]
+              properties:
+                name: {type: string, maxLength: 50, example: Editor}
+                permissionGroups:
+                  type: array
+                  description: Permission group shortcodes (pr, pu, pv, ad, rv, ru, rd)
+                  items: {type: string}
+                  example: [pv, pr]
+                scope: {type: string, enum: [self, any]}
+      responses:
+        '201':
+          description: Role created
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  id: {type: string}
+                  name: {type: string}
+                  permissionGroups: {type: array, items: {type: string}}
+                  scope: {type: string}
+        '400': {description: "Invalid role request: errors.invalidPermissionCodes lists every unknown permission code"}
+        '401': {description: Missing or invalid token}
+        '403': {description: "The token lacks the role:update permission group"}
+        '409': {description: Role already exists}
+  /roles/{roleName}:
+    delete:
+      summary: Delete a role (needs the role:delete permission group, any scope)
+      parameters:
+        - {name: roleName, in: path, required: true, schema: {type: string}}
+      responses:
+        '204': {description: Role and its permission group mappings deleted}
+        '401': {description: Missing or invalid token}
+        '403': {description: "The token lacks the role:delete permission group"}
+        '404': {description: Role not found}
+        '409': {description: Role is assigned to members}
+  /roles/{roleName}/permission-codes:
+    put:
+      summary: Replace the permission groups of a role (needs the role:update permission group with scope any)
+      description: The list sent replaces all the role's permission groups; groups left out are removed.
+      parameters:
+        - {name: roleName, in: path, required: true, schema: {type: string}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [permissionGroups]
+              properties:
+                permissionGroups:
+                  type: array
+                  description: Permission group shortcodes (pr, pu, pv, ad, rv, ru, rd)
+                  items: {type: string}
+                  example: [pv, pr]
+      responses:
+        '200':
+          description: The role with its new permission groups
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  id: {type: string}
+                  name: {type: string}
+                  permissionGroups: {type: array, items: {type: string}}
+                  scope: {type: string}
+        '400': {description: "Invalid role request: errors.invalidRole is the unknown role name and/or errors.invalidPermissionCodes lists every unknown code"}
+        '401': {description: Missing or invalid token}
+        '403': {description: "The token lacks the role:update permission group"}
+  /members/{email}/roles/assign:
+    post:
+      summary: Replace all roles of a member with a list (needs the role:update permission group with scope any)
+      description: The member ends up with exactly the roles of the list; roles outside it are removed. An empty list removes every role.
+      parameters:
+        - {name: email, in: path, required: true, schema: {type: string}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                roles:
+                  type: array
+                  items: {type: string}
+                  example: [EDITOR, ADMIN]
+      responses:
+        '200':
+          description: All the member's roles after the change
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  email: {type: string}
+                  roles: {type: array, items: {type: string}}
+        '400': {description: "Invalid role request: errors.invalidRoles lists every unknown role name"}
+        '401': {description: Missing or invalid token}
+        '403': {description: "The token lacks role:update with scope any"}
+        '404': {description: Member not found}
+  /members/{email}/roles:
+    post:
+      summary: Attach a member to a role (needs the role:update permission group)
+      parameters:
+        - {name: email, in: path, required: true, schema: {type: string}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [role]
+              properties:
+                role: {type: string, example: EDITOR}
+      responses:
+        '200':
+          description: The member's roles after the change
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  email: {type: string}
+                  roles: {type: array, items: {type: string}}
+        '400': {description: "Invalid role request: errors.invalidRole is the unknown role name"}
+        '401': {description: Missing or invalid token}
+        '403': {description: "The token lacks the role:update permission group"}
+        '404': {description: Member not found}
+  /member/deactivate/{email}:
+    post:
+      summary: Deactivate an account (needs the account:deactivate permission group)
+      description: >
+        With scope any the account of any member can be deactivated. With scope self only the caller's own account
+        (the email must equal the token's sub). The member can no longer log in or refresh tokens and their sessions
+        are deleted.
+      parameters:
+        - {name: email, in: path, required: true, schema: {type: string}}
+      responses:
+        '204': {description: Account deactivated}
+        '401': {description: Missing or invalid token}
+        '403': {description: "The token lacks account:deactivate, or the scope is self and the email is not the caller's"}
+        '404': {description: Member not found}
   /auth/logout:
     post:
       tags: [Authentication]

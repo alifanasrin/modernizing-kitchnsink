@@ -10,6 +10,7 @@ import kitchen.sink.demo.exception.AuthenticationFailedException;
 import kitchen.sink.demo.exception.InvalidGrantException;
 import kitchen.sink.demo.repository.MemberRepository;
 import kitchen.sink.demo.repository.OAuthClientRepository;
+import kitchen.sink.demo.security.AccessResolver;
 import kitchen.sink.demo.security.AccessTokenIssuer;
 import kitchen.sink.demo.service.SessionService;
 import kitchen.sink.demo.util.TokenHasher;
@@ -37,14 +38,17 @@ public class RefreshTokenGrantHandler implements GrantHandler {
     private final MemberRepository memberRepository;
     private final OAuthClientRepository clients;
     private final AccessTokenIssuer accessTokens;
+    private final AccessResolver accessResolver;
     private final Clock clock;
 
     public RefreshTokenGrantHandler(SessionService sessionService, MemberRepository memberRepository,
-                                    OAuthClientRepository clients, AccessTokenIssuer accessTokens, Clock clock) {
+                                    OAuthClientRepository clients, AccessTokenIssuer accessTokens, AccessResolver accessResolver,
+                                    Clock clock) {
         this.sessionService = sessionService;
         this.memberRepository = memberRepository;
         this.clients = clients;
         this.accessTokens = accessTokens;
+        this.accessResolver = accessResolver;
         this.clock = clock;
     }
 
@@ -77,8 +81,9 @@ public class RefreshTokenGrantHandler implements GrantHandler {
                 TokenHasher.hash(request.refreshToken()), TokenHasher.hash(newSecret));
         // the token carries the email, which is not on the session; the account may be gone by now
         Member owner = memberRepository.findById(session.getUserId())
+                .filter(Member::active)
                 .orElseThrow(() -> {
-                    log.error("refresh refused, user {} of session {} is gone",
+                    log.error("refresh refused, user {} of session {} is gone or deactivated",
                             session.getUserId(), session.getId());
                     return new AuthenticationFailedException(Constant.BAD_GRANT);
                 });
@@ -93,7 +98,8 @@ public class RefreshTokenGrantHandler implements GrantHandler {
         Instant now = clock.instant();
         // refreshing does not extend the session, so the access token is capped at the session's own expiry
         String accessToken = accessTokens.issueAccessToken(owner.getEmail(), session.getId(), client.getAud(),
-                client.getClientId(), session.getIpAddress(), now, session.getExpiresAt());
+                client.getClientId(), session.getIpAddress(), now, session.getExpiresAt(),
+                accessResolver.resolve(owner));
         return new TokenResponse(accessToken, "Bearer",
                 accessTokens.accessTokenTtlSeconds(now, session.getExpiresAt()), refreshSecret, session.getId());
     }

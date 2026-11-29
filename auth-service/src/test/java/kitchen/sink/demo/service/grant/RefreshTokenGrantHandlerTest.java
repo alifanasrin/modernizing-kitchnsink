@@ -39,12 +39,13 @@ class RefreshTokenGrantHandlerTest {
     @Mock MemberRepository members;
     @Mock OAuthClientRepository clients;
     @Mock AccessTokenIssuer accessTokens;
+    @Mock kitchen.sink.demo.security.AccessResolver accessResolver;
 
     RefreshTokenGrantHandler handler;
 
     @BeforeEach
     void setUp() {
-        handler = new RefreshTokenGrantHandler(sessions, members, clients, accessTokens,
+        handler = new RefreshTokenGrantHandler(sessions, members, clients, accessTokens, accessResolver,
                 Clock.fixed(NOW, ZoneOffset.UTC));
     }
 
@@ -80,7 +81,7 @@ class RefreshTokenGrantHandlerTest {
         givenClient();
         when(sessions.rotateRefreshToken(any(), any(), any())).thenReturn(session());
         when(members.findById("ABCD2345")).thenReturn(Optional.of(member()));
-        when(accessTokens.issueAccessToken(any(), any(), any(), any(), any(), any(), any())).thenReturn("jwt");
+        when(accessTokens.issueAccessToken(any(), any(), any(), any(), any(), any(), any(), any())).thenReturn("jwt");
 
         assertThat(handler.handle(request("r1"), "ip").accessToken()).isEqualTo("jwt");
     }
@@ -98,5 +99,20 @@ class RefreshTokenGrantHandlerTest {
     @Test
     void validateMandatoryParams_refusesAMissingRefreshToken() {
         assertThatThrownBy(() -> handler.validateMandatoryParams(request(null))).isInstanceOf(InvalidGrantException.class);
+    }
+
+    @Test
+    @Tag("critical")
+    void handle_refusesADeactivatedMember_andIssuesNoTokens() {
+        givenClient();
+        when(sessions.rotateRefreshToken(any(), any(), any())).thenReturn(session());
+        Member deactivated = member();
+        org.springframework.test.util.ReflectionTestUtils.setField(deactivated, "deactivatedAt", NOW);
+        when(members.findById("ABCD2345")).thenReturn(Optional.of(deactivated));
+
+        assertThatThrownBy(() -> handler.handle(request("r1"), "ip"))
+                .isInstanceOf(kitchen.sink.demo.exception.AuthenticationFailedException.class);
+
+        org.mockito.Mockito.verifyNoInteractions(accessTokens);
     }
 }

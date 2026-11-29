@@ -12,6 +12,7 @@ import kitchen.sink.demo.repository.AuthorizationGrantStore;
 import kitchen.sink.demo.repository.MemberRepository;
 import kitchen.sink.demo.repository.OAuthClientRepository;
 import kitchen.sink.demo.service.SessionService;
+import kitchen.sink.demo.security.AccessResolver;
 import kitchen.sink.demo.security.AccessTokenIssuer;
 import kitchen.sink.demo.util.Pkce;
 import kitchen.sink.demo.util.TokenHasher;
@@ -38,18 +39,20 @@ public class AuthorizationCodeGrantHandler implements GrantHandler {
     private final SessionService sessionService;
     private final AccessTokenIssuer accessTokens;
     private final JwtProperties jwtProperties;
+    private final AccessResolver accessResolver;
     private final Clock clock;
 
     public AuthorizationCodeGrantHandler(AuthorizationGrantStore grants, OAuthClientRepository clients,
                                          MemberRepository memberRepository, SessionService sessionService,
                                          AccessTokenIssuer accessTokens, JwtProperties jwtProperties,
-                                         Clock clock) {
+                                         AccessResolver accessResolver, Clock clock) {
         this.grants = grants;
         this.clients = clients;
         this.memberRepository = memberRepository;
         this.sessionService = sessionService;
         this.accessTokens = accessTokens;
         this.jwtProperties = jwtProperties;
+        this.accessResolver = accessResolver;
         this.clock = clock;
     }
 
@@ -92,6 +95,7 @@ public class AuthorizationCodeGrantHandler implements GrantHandler {
                 .orElseThrow(() -> new InvalidGrantException(Constant.BAD_GRANT));
 
         Member member = memberRepository.findById(grant.getUserId())
+                .filter(Member::active)
                 .orElseThrow(() -> new InvalidGrantException(Constant.BAD_GRANT));
         // the tokens are created first, then the session that remembers them is saved
         IssuedTokens issued = issueTokens(member, client, ipAddress);
@@ -114,7 +118,7 @@ public class AuthorizationCodeGrantHandler implements GrantHandler {
         // the session lives as long as a refresh token; the access token is capped at that
         Instant sessionExpiresAt = now.plus(jwtProperties.refreshTokenTtl());
         String accessToken = accessTokens.issueAccessToken(member.getEmail(), sessionId, client.getAud(),
-                client.getClientId(), ipAddress, now, sessionExpiresAt);
+                client.getClientId(), ipAddress, now, sessionExpiresAt, accessResolver.resolve(member));
         TokenResponse response = new TokenResponse(accessToken, "Bearer",
                 accessTokens.accessTokenTtlSeconds(now, sessionExpiresAt), refreshSecret, sessionId);
         return new IssuedTokens(sessionId, TokenHasher.hash(refreshSecret), sessionExpiresAt, response);

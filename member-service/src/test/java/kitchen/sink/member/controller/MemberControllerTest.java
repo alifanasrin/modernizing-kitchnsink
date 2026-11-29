@@ -100,11 +100,12 @@ class MemberControllerTest {
     }
 
     @Test
-    void shouldReturn200WithMember_whenEmailExists() throws Exception {
+    @Tag("critical")
+    void me_returnsTheMemberWhoseEmailIsTheTokenSubject() throws Exception {
         when(memberService.findByEmail("ann@example.com"))
                 .thenReturn(new MemberResponse("Ann", "Lee", "1234567890", "ann@example.com"));
 
-        mockMvc.perform(get("/members/{email}", "ann@example.com"))
+        mockMvc.perform(get("/members/me").principal(() -> "ann@example.com"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.firstName").value("Ann"))
                 .andExpect(jsonPath("$.lastName").value("Lee"))
@@ -114,22 +115,14 @@ class MemberControllerTest {
 
     @Test
     @Tag("critical")
-    void shouldReturn404_whenMemberDoesNotExist() throws Exception {
+    void me_returns404_whenTheTokenSubjectHasNoMember() throws Exception {
         when(memberService.findByEmail("test1@example.com"))
                 .thenThrow(new MemberNotFoundException("Member not found"));
 
-        mockMvc.perform(get("/members/{email}", "test1@example.com"))
+        mockMvc.perform(get("/members/me").principal(() -> "test1@example.com"))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.status").value(404))
                 .andExpect(jsonPath("$.message").value("Member not found"));
-    }
-
-    @Test
-    void shouldReturn400_whenPathIsNotAnEmail() throws Exception {
-        mockMvc.perform(get("/members/{email}", "not-an-email"))
-                .andExpect(status().isBadRequest());
-
-        verify(memberService, never()).findByEmail(any());
     }
 
     private static final String NEW_MEMBER =

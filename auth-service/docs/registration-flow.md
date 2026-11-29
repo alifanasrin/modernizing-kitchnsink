@@ -11,7 +11,7 @@ sequenceDiagram
 
     U->>A: GET /register (open the registration page)
     A-->>U: 200 register page
-    U->>A: POST /register (first name, last name, email, phone, password)
+    U->>A: POST /member/register (first name, last name, email, phone, password)
 
     alt over the rate limit
         A-->>U: 429 Too Many Requests

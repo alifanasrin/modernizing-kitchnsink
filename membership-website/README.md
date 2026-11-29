@@ -25,7 +25,7 @@ npm start        # serve the production build
 |------------|--------------------------------------------------------------------|
 | `/`        | Registration form (first name, last name, email, phone, password)                             |
 | `/`        | Welcome page: hero picture, **Login** (starts the authorize call) and **Register** (link to the auth service). Signed-in users go to `/home` |
-| `/home`    | Landing page after sign-in: "Hello, <first name>!" over a travel background (requires login). First name comes from the access token's name claim, else `GET /members/{email}` for the token's `sub`, else "traveller" |
+| `/home`    | Landing page after sign-in: "Hello, <first name>!" over a travel background (requires login). Calls `GET /members/me`: 404 shows a "Member not found" 404 page asking the user to contact the administrator, 401 re-authenticates (refresh, else sign-in), 403 shows a Forbidden page, 5xx shows a "Bad request" page, an unreachable backend falls back to "Hello, traveller!" |
 | `/members` | Paginated members list (requires login, else starts sign-in) |
 
 ## Sign-in flow (PKCE)
