@@ -5,6 +5,8 @@ import kitchen.sink.member.security.RestAuthenticationHandlers;
 import org.springframework.context.annotation.Bean;
 import org.springframework.http.HttpMethod;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.security.authorization.AuthorizationDecision;
+import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
 import org.springframework.security.config.http.SessionCreationPolicy;
@@ -16,13 +18,13 @@ import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.DelegatingAuthenticationEntryPoint;
 import org.springframework.security.web.servlet.util.matcher.PathPatternRequestMatcher;
 import org.springframework.security.web.util.matcher.RequestMatcher;
-import java.util.LinkedHashMap;
 
 /**
  * Stateless bearer-JWT security: every endpoint needs a valid auth-service access token, except the health check, the public
  * welcome page; {@code GET /home} needs the access-token cookie and otherwise redirects to the OAuth login; the and {@code POST /members} (see the note on {@code MemberController#createMember}).
  */
 @Configuration
+@EnableMethodSecurity
 public class SecurityConfig {
 
     /** Reads the authorities from the RBAC claims instead of the default {@code scope} handling. */
@@ -53,6 +55,11 @@ public class SecurityConfig {
         };
     }
 
+    private static boolean hasAccessCookie(jakarta.servlet.http.HttpServletRequest request) {
+        return request.getCookies() != null && java.util.Arrays.stream(request.getCookies())
+                .anyMatch(c -> ACCESS_COOKIE.equals(c.getName()) && !c.getValue().isBlank());
+    }
+
     private static RequestMatcher homePages() {
         PathPatternRequestMatcher.Builder paths = PathPatternRequestMatcher.withDefaults();
         return new org.springframework.security.web.util.matcher.OrRequestMatcher(paths.matcher(HOME),
@@ -61,11 +68,10 @@ public class SecurityConfig {
 
     /** A browser on {@code /home} without a valid token is sent to start the OAuth flow; the APIs answer 401 JSON. */
     private static AuthenticationEntryPoint entryPoint() {
-        LinkedHashMap<RequestMatcher, AuthenticationEntryPoint> entryPoints = new LinkedHashMap<>();
-        entryPoints.put(homePages(), (request, response, ex) -> response.sendRedirect("/oauth/login"));
-        DelegatingAuthenticationEntryPoint delegating = new DelegatingAuthenticationEntryPoint(entryPoints);
-        delegating.setDefaultEntryPoint(RestAuthenticationHandlers.entryPoint());
-        return delegating;
+        return DelegatingAuthenticationEntryPoint.builder()
+                .addEntryPointFor((request, response, ex) -> response.sendRedirect("/oauth/login"), homePages())
+                .defaultEntryPoint(RestAuthenticationHandlers.entryPoint())
+                .build();
     }
 
     /** Defines the filter chain; only {@code /actuator/health} is public. */
@@ -79,15 +85,11 @@ public class SecurityConfig {
                         .requestMatchers("/actuator/health", "/actuator/health/**").permitAll()
                         // public welcome page (static/index.html) and its css/image
                         .requestMatchers(HttpMethod.GET, "/", "/register", "/pages/**", "/oauth/login", "/oauth/callback").permitAll()
-                        // TODO: temporary, auth-service has no service-client token yet. Replace with a
-                        // service-client permission check (see the future-scope note on MemberController#createMember).
                         .requestMatchers(HttpMethod.POST, "/members").permitAll()
-                        // logout works from the token cookies, not a bearer header
-                        .requestMatchers(HttpMethod.POST, "/oauth/logout").permitAll()
-                        // RBAC: listing members needs the pv (profile:view) group with scope any in the token
-                        .requestMatchers(HttpMethod.GET, "/members").hasAuthority("profile:view:any")
-                        // RBAC: the caller's own profile needs pr (profile:read) with scope self or any
-                        .requestMatchers(HttpMethod.GET, "/members/me").hasAuthority("profile:read:self")
+                        // logout works from the token cookies, not a bearer header: no access-token cookie, no entry (401)
+                        .requestMatchers(HttpMethod.POST, "/oauth/logout")
+                        .access((authentication, context) -> new AuthorizationDecision(hasAccessCookie(context.getRequest())))
+                        // permission rules are @PreAuthorize annotations on the controller methods (method security)
                         .anyRequest().authenticated())
                 .oauth2ResourceServer(oauth -> oauth
                         .bearerTokenResolver(bearerTokenResolver())

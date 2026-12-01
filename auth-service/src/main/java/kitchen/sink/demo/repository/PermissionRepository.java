@@ -8,7 +8,7 @@ import java.util.Collection;
 import java.util.List;
 
 @Repository
-public interface PermissionRepository extends MongoRepository<Permission, String>, PermissionRepositoryCustom {
+public interface PermissionRepository extends MongoRepository<Permission, String> {
 
     List<Permission> findByNameIn(Collection<String> names);
 

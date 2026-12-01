@@ -9,6 +9,7 @@ import kitchen.sink.demo.exception.InvalidRoleRequestException;
 import kitchen.sink.demo.exception.NotFoundException;
 import kitchen.sink.demo.repository.PermissionRepository;
 import kitchen.sink.demo.repository.RoleRepository;
+import kitchen.sink.demo.service.RolePermissionService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -40,13 +41,14 @@ class RolePermissionServiceTest {
 
     @BeforeEach
     void setUp() {
-        service = new RolePermissionService(roles, permissions, Clock.fixed(NOW, ZoneOffset.UTC));
+        service = new kitchen.sink.demo.service.impl.RolePermissionServiceImpl(roles, permissions,
+                new kitchen.sink.demo.mapper.DefaultRoleMapper(), Clock.fixed(NOW, ZoneOffset.UTC));
     }
 
     @Test
     @Tag("critical")
     void replace_checksAndLocksThePermissions_thenReplacesTheWholeListOfTheRole() {
-        when(roles.replacePermissionsOrThrow("EDITOR", List.of("pv", "pr"), NOW))
+        when(roles.replacePermissions("EDITOR", List.of("pv", "pr"), NOW))
                 .thenReturn(new Role("r1", "EDITOR", Scope.SELF, List.of("pv", "pr"), NOW, NOW));
         when(permissions.findByShortcodeIn(List.of("pv", "pr"))).thenReturn(List.of(
                 new Permission("p1", "profile:view", "pv", "View profiles", NOW, NOW),
@@ -54,14 +56,14 @@ class RolePermissionServiceTest {
 
         RoleResponse response = service.replace("EDITOR", List.of("pv", "pr", "pv"));
 
-        verify(permissions).findMissing(List.of("pv", "pr"));
         assertThat(response).isEqualTo(new RoleResponse("EDITOR", List.of("profile:view", "profile:read"), "self"));
     }
 
     @Test
     @Tag("critical")
     void replace_namesEveryUnknownCode_andChangesNothing() {
-        when(permissions.findMissing(List.of("zz", "yy", "pv"))).thenReturn(List.of("zz", "yy"));
+        when(permissions.findByShortcodeIn(List.of("zz", "yy", "pv"))).thenReturn(List.of(
+                new Permission("p1", "profile:view", "pv", "View profiles", NOW, NOW)));
 
         assertThatThrownBy(() -> service.replace("EDITOR", List.of("zz", "yy", "pv")))
                 .isInstanceOf(InvalidRoleRequestException.class)
@@ -70,14 +72,15 @@ class RolePermissionServiceTest {
                     assertThat(errors.getInvalidPermissionCodes()).containsExactly("zz", "yy");
                 });
 
-        verify(roles, never()).replacePermissionsOrThrow(any(), any(), any());
+        verify(roles, never()).replacePermissions(any(), any(), any());
     }
 
     @Test
     @Tag("critical")
     void replace_returns404_whenNoRoleHasThatName() {
-        doThrow(new NotFoundException("Role not found"))
-                .when(roles).replacePermissionsOrThrow("GHOST", List.of("pv"), NOW);
+        when(permissions.findByShortcodeIn(List.of("pv"))).thenReturn(List.of(
+                new Permission("p1", "profile:view", "pv", "View profiles", NOW, NOW)));
+        when(roles.replacePermissions("GHOST", List.of("pv"), NOW)).thenReturn(null);
 
         assertThatThrownBy(() -> service.replace("GHOST", List.of("pv")))
                 .isInstanceOf(NotFoundException.class).hasMessage("Role not found");

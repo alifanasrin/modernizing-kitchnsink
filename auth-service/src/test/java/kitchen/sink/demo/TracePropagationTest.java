@@ -1,7 +1,6 @@
 package kitchen.sink.demo;
 
 import com.sun.net.httpserver.HttpServer;
-import io.github.bucket4j.distributed.proxy.ProxyManager;
 import io.micrometer.tracing.Span;
 import io.micrometer.tracing.Tracer;
 import kitchen.sink.demo.client.MemberServiceClient;
@@ -23,13 +22,10 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/** Starts the whole application with no MongoDB and no Valkey (Mongock off, rate-limit store mocked). */
-@SpringBootTest(properties = "mongock.enabled=false")
+/** Starts the whole application; MongoDB is only contacted when a query runs. */
+@SpringBootTest
 @TestPropertySource(locations = "classpath:jwt-test.properties")
 class TracePropagationTest {
-
-    // the starter auto-configures the (traced) builder, not a RestClient bean
-    @MockitoBean ProxyManager<String> rateLimitProxyManager;
 
     private static final AtomicReference<String> feignTraceparent = new AtomicReference<>();
     private static HttpServer memberService;

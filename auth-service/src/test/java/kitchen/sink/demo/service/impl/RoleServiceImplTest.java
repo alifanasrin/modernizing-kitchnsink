@@ -39,7 +39,7 @@ class RoleServiceImplTest {
 
     static final Instant NOW = Instant.parse("2026-01-01T10:00:00Z");
 
-    @Mock PermissionRepository permissionRepositoryCustom; // a PermissionRepository is a PermissionRepositoryCustom
+    @Mock PermissionRepository permissionRepositoryCustom;
     @Mock RoleRepository roles;
     @Mock kitchen.sink.demo.repository.MemberRoleRepository memberRoles;
     RoleServiceImpl service;
@@ -48,14 +48,13 @@ class RoleServiceImplTest {
 
     @BeforeEach
     void setUp() {
-        service = new RoleServiceImpl(permissionRepositoryCustom, roles, memberRoles, Clock.fixed(NOW, ZoneOffset.UTC));
+        service = new RoleServiceImpl(permissionRepositoryCustom, roles, memberRoles, new kitchen.sink.demo.mapper.DefaultRoleMapper(), Clock.fixed(NOW, ZoneOffset.UTC));
     }
 
     @Test
     @Tag("critical")
     void create_savesTheRoleWithItsPermissionCodes_whenTheNameIsFreeAndEveryCodeExists() {
         when(roles.findByName("Editor")).thenReturn(Optional.empty());
-        when(permissionRepositoryCustom.findMissing(List.of("pv", "pr"))).thenReturn(List.of());
         when(permissionRepositoryCustom.findByShortcodeIn(List.of("pv", "pr"))).thenReturn(List.of(
                 permission("profile:view", "pv", "View profiles"), permission("profile:read", "pr", "Read own profile")));
 
@@ -88,7 +87,7 @@ class RoleServiceImplTest {
     @Tag("critical")
     void create_namesEveryUnknownPermissionCode_andSavesNothing() {
         when(roles.findByName("Editor")).thenReturn(Optional.empty());
-        when(permissionRepositoryCustom.findMissing(List.of("pv", "pr"))).thenReturn(List.of("pv", "pr"));
+        when(permissionRepositoryCustom.findByShortcodeIn(List.of("pv", "pr"))).thenReturn(List.of());
 
         assertThatThrownBy(() -> service.create(request)).isInstanceOf(InvalidRoleRequestException.class)
                 .satisfies(e -> {

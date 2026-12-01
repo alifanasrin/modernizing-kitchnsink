@@ -69,7 +69,7 @@ public class OAuthController {
     ResponseEntity<TokenResponse> token(@Valid @RequestBody TokenRequest request, HttpServletRequest http) {
         log.debug("token request from client {} at {}", request.clientId(), http.getRemoteAddr());
         TokenResponse tokens = tokenExchange.exchange(request, http.getRemoteAddr());
-        // RFC 6749 section 5.1: token responses must not be cached
-        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).header("Pragma", "no-cache").body(tokens);
+        // RFC 6749 section 5.1: token responses must not be cached (Spring Security's default headers add Pragma)
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(tokens);
     }
 }

@@ -19,8 +19,9 @@ public interface OAuthClientService {
     TokenResponse exchange(String code, String verifier);
 
     /**
-     * Revokes the session at auth-service's {@code /auth/logout} (through its Feign client). Best effort: failures are
-     * logged and never thrown.
+     * Revokes the session at auth-service's {@code /auth/logout} (through its Feign client). Failures (unreachable or
+     * refused) are logged and thrown as an {@link kitchen.sink.member.exception.OAuthClientException} with reason
+     * {@code logout_failed}.
      */
     void logout(String accessToken);
 }

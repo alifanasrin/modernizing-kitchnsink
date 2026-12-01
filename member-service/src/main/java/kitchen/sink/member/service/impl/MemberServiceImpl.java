@@ -17,6 +17,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
 
@@ -36,22 +37,24 @@ public class MemberServiceImpl implements MemberService {
 
     /** Reads one page of members sorted by last and first name and maps it to a response. */
     @Override
+    @Transactional(readOnly = true)
     public PaginatedResponse<MemberResponse> getMembers(MemberRequest memberRequest) {
         log.info("listing members, pageNo={}, pageSize={}", memberRequest.pageNo(), memberRequest.pageSize());
         PageRequest pageRequest = PageRequest.of(memberRequest.pageNo() - 1, memberRequest.pageSize());
         Page<Member> memberPage = memberRepository.findAllByOrderByLastNameAscFirstNameAsc(pageRequest);
-        List<MemberResponse> memberResponses = memberPage.getContent().stream().map(MemberResponse::from).toList();
+        List<MemberResponse> memberResponses = memberPage.getContent().stream().map(memberMapper::toResponse).toList();
         return new PaginatedResponse<>(memberResponses, memberPage.getSize(),
                 memberPage.getNumber() + 1, memberPage.getTotalElements(), memberPage.getTotalPages());
     }
 
     /** Finds the member by email address or throws if none exists. */
     @Override
+    @Transactional(readOnly = true)
     public MemberResponse findByEmail(String email) {
         log.info("looking up a member by email");
         Member member = memberRepository.findByEmail(EmailNormalizer.normalize(email)).orElseThrow(() ->
                 new MemberNotFoundException("Member Not Found with email " + email));
-        return MemberResponse.from(member);
+        return memberMapper.toResponse(member);
     }
 
     /** Maps the request to a member and saves it; the unique email index decides whether it already exists. */
@@ -60,7 +63,7 @@ public class MemberServiceImpl implements MemberService {
         log.info("create a member");
         Member member = memberMapper.toEntity(request);
         try {
-            return MemberResponse.from(memberRepository.save(member));
+            return memberMapper.toResponse(memberRepository.save(member));
         } catch (DuplicateKeyException exception) {
             log.debug("such a member already exist");
             throw new MemberAlreadyExistsException("Member already exists");

@@ -2,6 +2,8 @@ package kitchen.sink.member.controller;
 
 import jakarta.servlet.http.HttpServletRequest;
 import java.time.Duration;
+import java.time.LocalDateTime;
+import kitchen.sink.member.dto.response.ErrorResponse;
 import kitchen.sink.member.dto.response.TokenResponse;
 import kitchen.sink.member.exception.OAuthClientException;
 import kitchen.sink.member.service.OAuthClientService;
@@ -85,12 +87,20 @@ public class OAuthController {
 
     /**
      * Ends the session: revokes it at auth-service, then clears the token cookies. POST only, so a link or image on
-     * another site cannot log the user out (SameSite=Lax keeps the cookies off cross-site POSTs).
+     * another site cannot log the user out (SameSite=Lax keeps the cookies off cross-site POSTs). If auth-service does
+     * not revoke the session the cookies are kept (the user is still signed in) and a 502 error body is returned,
+     * with no redirect, so the user can try again.
      */
     @PostMapping("/logout")
-    ResponseEntity<Void> logout(@CookieValue(name = ACCESS_COOKIE) String accessToken,
-                                HttpServletRequest http) {
-        oauth.logout(accessToken);
+    ResponseEntity<?> logout(@CookieValue(name = ACCESS_COOKIE) String accessToken,
+                             HttpServletRequest http) {
+        try {
+            oauth.logout(accessToken);
+        } catch (OAuthClientException e) {
+            return ResponseEntity.status(HttpStatus.BAD_GATEWAY).cacheControl(CacheControl.noStore())
+                    .body(new ErrorResponse(HttpStatus.BAD_GATEWAY.value(),
+                            "An error occurred while logging you out.", LocalDateTime.now()));
+        }
         return ResponseEntity.status(HttpStatus.SEE_OTHER).header(HttpHeaders.LOCATION, "/")
                 .header(HttpHeaders.SET_COOKIE, cookie(ACCESS_COOKIE, "", "/", Duration.ZERO, http).toString())
                 .header(HttpHeaders.SET_COOKIE, cookie(REFRESH_COOKIE, "", "/", Duration.ZERO, http).toString())

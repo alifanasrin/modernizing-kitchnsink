@@ -79,7 +79,7 @@ class SessionServiceImplTest {
     @Tag("critical")
     void rotateRefreshToken_returnsTheRotatedSession() {
         Session rotated = persisted("sess1", "newhash");
-        when(sessionRepository.rotateRefreshToken("spa", "old", "new", NOW)).thenReturn(rotated);
+        when(sessionRepository.rotateRefreshToken("spa", "old", "new", NOW)).thenReturn(java.util.Optional.of(rotated));
 
         assertThat(service.rotateRefreshToken("spa", "old", "new")).isSameAs(rotated);
 
@@ -88,10 +88,18 @@ class SessionServiceImplTest {
     @Test
     @Tag("critical")
     void rotateRefreshToken_rejectsATokenNoSessionHolds() {
-        when(sessionRepository.rotateRefreshToken(any(), anyString(), anyString(), any())).thenReturn(null);
+        when(sessionRepository.rotateRefreshToken(any(), anyString(), anyString(), any())).thenReturn(java.util.Optional.empty());
 
         assertThatThrownBy(() -> service.rotateRefreshToken("spa", "h", "n"))
                 .isInstanceOf(InvalidGrantException.class);
+    }
+
+    @Test
+    @Tag("critical")
+    void revokeAll_deletesEverySessionOfTheUser() {
+        service.revokeAll("user1");
+
+        verify(sessionRepository).deleteByUserId("user1");
     }
 
     @Test

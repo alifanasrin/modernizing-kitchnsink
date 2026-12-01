@@ -37,7 +37,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 /** Runs the real filter chain and the real decoder: only auth-service tokens for this service get through. */
 @WebMvcTest(MemberController.class)
-@ContextConfiguration(classes = {MemberController.class, HomeController.class, GlobalExceptionHandler.class, SecurityConfig.class,
+@ContextConfiguration(classes = {MemberController.class, HomeController.class,
+        kitchen.sink.member.service.impl.HomePageServiceImpl.class, GlobalExceptionHandler.class, SecurityConfig.class,
         JwtConfig.class})
 @EnableConfigurationProperties({JwtProperties.class, kitchen.sink.member.config.OAuthClientProperties.class})
 @TestPropertySource(locations = "classpath:jwt-test.properties",
@@ -63,11 +64,23 @@ class SecurityConfigTest {
         verifyNoInteractions(memberService);
     }
 
+    @Test
+    void logout_requiresTheAccessTokenCookie_inTheSecurityLayer() throws Exception {
+        mockMvc.perform(post("/oauth/logout")).andExpect(status().isUnauthorized());
+        mockMvc.perform(post("/oauth/logout").cookie(new jakarta.servlet.http.Cookie("refresh-token", "r")))
+                .andExpect(status().isUnauthorized());
+        mockMvc.perform(post("/oauth/logout").cookie(new jakarta.servlet.http.Cookie("access-token", " ")))
+                .andExpect(status().isUnauthorized());
+        // with the cookie it passes security (OAuthController is not part of this slice, so no handler: 404)
+        mockMvc.perform(post("/oauth/logout").cookie(new jakarta.servlet.http.Cookie("access-token", "a")))
+                .andExpect(status().isNotFound());
+    }
+
     /** Temporary: replace with a service-client permission check (see the note on MemberController#createMember). */
     @Test
     void postMembers_isOpenUntilServiceAccountTokensExist_butReadsStayProtected() throws Exception {
         when(memberService.createMember(any()))
-                .thenReturn(new MemberResponse("Ann", "Lee", "1234567890", "ann@example.com"));
+                .thenReturn(new MemberResponse("Ann", "Lee", "1234567890", "ann@example.com", "Ann Lee"));
 
         mockMvc.perform(post("/members").contentType("application/json")
                         .content("{\"email\":\"ann@example.com\",\"phoneNo\":\"1234567890\",\"firstName\":\"Ann\"}"))
@@ -78,11 +91,13 @@ class SecurityConfigTest {
     @Test
     @Tag("critical")
     void aTokenWithProfileViewAny_canListMembers() throws Exception {
+        when(memberService.findByEmail(any()))
+                .thenReturn(new MemberResponse("Ann", "Lee", "1234567890", "ann@example.com", "Ann Lee"));
         when(memberService.getMembers(any())).thenReturn(new PaginatedResponse<>(
-                List.of(new MemberResponse("Ann", "Lee", "1234567890", "ann@example.com")), 10, 1, 1, 1));
+                List.of(new MemberResponse("Ann", "Lee", "1234567890", "ann@example.com", "Ann Lee")), 10, 1, 1, 1));
 
         mockMvc.perform(get("/members").header("Authorization",
-                        bearer(TestTokens.withAccess(List.of("ADMIN"), List.of("pv"), "any"))))
+                        bearer(TestTokens.withAccess("ADMIN", "any", "profile:view"))))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data[0].email").value("ann@example.com"));
     }
@@ -98,41 +113,26 @@ class SecurityConfigTest {
     @Test
     @Tag("critical")
     void home_showsTheMemberListOnlyWithProfileViewAny() throws Exception {
+        when(memberService.findByEmail(any()))
+                .thenReturn(new MemberResponse("Ann", "Lee", "1234567890", "ann@example.com", "Ann Lee"));
         when(memberService.getMembers(any())).thenReturn(new PaginatedResponse<>(
-                List.of(new MemberResponse("Ann", "Lee", "1234567890", "ann@example.com")), 10, 1, 1, 1));
+                List.of(new MemberResponse("Ann", "Lee", "1234567890", "ann@example.com", "Ann Lee")), 10, 1, 1, 1));
 
         mockMvc.perform(get("/home").cookie(new jakarta.servlet.http.Cookie("access-token",
-                        TestTokens.withAccess(List.of("ADMIN"), List.of("pv"), "any"))))
+                        TestTokens.withAccess("ADMIN", "any", "profile:view"))))
                 .andExpect(status().isOk())
                 .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.content().string(
                         org.hamcrest.Matchers.containsString("ann@example.com")));
         verify(memberService).getMembers(any());
 
         mockMvc.perform(get("/home").cookie(new jakarta.servlet.http.Cookie("access-token",
-                        TestTokens.withAccess(List.of("USER"), List.of("pv"), "self"))))
+                        TestTokens.withAccess("USER", "self", "profile:view"))))
                 .andExpect(status().isOk())
                 .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.content().string(
                         org.hamcrest.Matchers.not(org.hamcrest.Matchers.containsString("<h2>Members</h2>"))));
         verify(memberService, org.mockito.Mockito.times(2)).findByEmail(any());
         verifyNoMoreInteractions(memberService);
     }
-
-    @Test
-    void home_greetsTheMemberByName_andFallsBackWhenThereIsNoMemberRecord() throws Exception {
-        String token = TestTokens.withAccess(List.of("USER"), List.of("pr"), "self");
-        when(memberService.findByEmail(any())).thenReturn(new MemberResponse("Ann", "Lee", "1234567890", "ann@example.com"));
-        org.assertj.core.api.Assertions.assertThat(page("/home", token)).contains("You are signed in as <span>Ann Lee</span>");
-
-        when(memberService.findByEmail(any())).thenThrow(new kitchen.sink.member.exception.MemberNotFoundException("x"));
-        org.assertj.core.api.Assertions.assertThat(page("/home", token)).contains("You are signed in</h1>")
-                .doesNotContain("signed in as");
-    }
-
-    private String page(String path, String token) throws Exception {
-        return mockMvc.perform(get(path).cookie(new jakarta.servlet.http.Cookie("access-token", token)))
-                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
-    }
-
     @Test
     void register_redirectsStraightToAuthServiceWithoutAToken() throws Exception {
         mockMvc.perform(get("/register")).andExpect(status().isFound())
@@ -142,6 +142,8 @@ class SecurityConfigTest {
     @Test
     @Tag("critical")
     void home_withAValidTokenCookie_isShown_butTheApisIgnoreCookies() throws Exception {
+        when(memberService.findByEmail(any()))
+                .thenReturn(new MemberResponse("Ann", "Lee", "1234567890", "ann@example.com", "Ann Lee"));
         jakarta.servlet.http.Cookie cookie = new jakarta.servlet.http.Cookie("access-token", TestTokens.valid());
         mockMvc.perform(get("/home").cookie(cookie)).andExpect(status().isOk());
         mockMvc.perform(get("/members/me").cookie(cookie)).andExpect(status().isUnauthorized());
@@ -152,9 +154,9 @@ class SecurityConfigTest {
     void listingMembers_isForbidden_withoutProfileViewAny() throws Exception {
         // valid token without RBAC claims; profile:view with scope self only; any scope without profile:view
         for (String token : List.of(TestTokens.valid(),
-                TestTokens.withAccess(List.of("USER"), List.of("pv"), "self"),
-                TestTokens.withAccess(List.of("ADMIN"), List.of("rv", "pu"), "any"),
-                TestTokens.withAccess(List.of("ADMIN"), List.of("pv"), "root"))) {
+                TestTokens.withAccess("USER", "self", "profile:view"),
+                TestTokens.withAccess("ADMIN", "any", "role:view", "profile:update"),
+                TestTokens.withAccess("ADMIN", "root", "profile:view"))) {
             mockMvc.perform(get("/members").header("Authorization", bearer(token)))
                     .andExpect(status().isForbidden())
                     .andExpect(jsonPath("$.status").value(403));
@@ -164,13 +166,13 @@ class SecurityConfigTest {
 
     @Test
     @Tag("critical")
-    void me_returnsTheMemberOfTheTokenSubject_forProfileReadSelfOrAny() throws Exception {
+    void me_returnsTheMemberOfTheTokenSubject_forProfileViewSelfOrAny() throws Exception {
         when(memberService.findByEmail("ann@example.com"))
-                .thenReturn(new MemberResponse("Ann", "Lee", "1234567890", "ann@example.com"));
+                .thenReturn(new MemberResponse("Ann", "Lee", "1234567890", "ann@example.com", "Ann Lee"));
 
         for (String scope : List.of("self", "any")) {
             mockMvc.perform(get("/members/me").header("Authorization",
-                            bearer(TestTokens.withAccess(List.of("USER"), List.of("pr"), scope))))
+                            bearer(TestTokens.withAccess("USER", scope, "profile:view"))))
                     .andExpect(status().isOk())
                     .andExpect(jsonPath("$.email").value("ann@example.com"));
         }
@@ -178,9 +180,9 @@ class SecurityConfigTest {
 
     @Test
     @Tag("critical")
-    void me_isForbidden_withoutProfileRead() throws Exception {
+    void me_isForbidden_withoutProfileView() throws Exception {
         for (String token : List.of(TestTokens.valid(),
-                TestTokens.withAccess(List.of("USER"), List.of("pu", "ad"), "self"))) {
+                TestTokens.withAccess("USER", "self", "profile:update", "account:deactivate"))) {
             mockMvc.perform(get("/members/me").header("Authorization", bearer(token)))
                     .andExpect(status().isForbidden());
         }

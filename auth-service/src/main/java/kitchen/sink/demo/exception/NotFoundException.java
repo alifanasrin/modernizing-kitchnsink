@@ -5,4 +5,12 @@ public class NotFoundException extends RuntimeException {
     public NotFoundException(String message) {
         super(message);
     }
+
+    public static NotFoundException member() {
+        return new NotFoundException("Member not found");
+    }
+
+    public static NotFoundException role() {
+        return new NotFoundException("Role not found");
+    }
 }

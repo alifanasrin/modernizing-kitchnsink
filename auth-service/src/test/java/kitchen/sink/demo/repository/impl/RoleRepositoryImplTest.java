@@ -2,7 +2,6 @@ package kitchen.sink.demo.repository.impl;
 
 import kitchen.sink.demo.entity.Role;
 import kitchen.sink.demo.enumeration.Scope;
-import kitchen.sink.demo.exception.NotFoundException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -40,12 +39,12 @@ class RoleRepositoryImplTest {
 
     @Test
     @Tag("critical")
-    void replacePermissionsOrThrow_setsTheWholeListAndTheTime_onTheRoleWithThatName_andReturnsTheUpdatedRole() {
+    void replacePermissions_setsTheWholeListAndTheTime_onTheRoleWithThatName_andReturnsTheUpdatedRole() {
         Role updated = new Role("r1", "EDITOR", Scope.SELF, List.of("pv", "pr"), NOW, NOW);
         when(mongo.findAndModify(any(Query.class), any(Update.class), any(FindAndModifyOptions.class), eq(Role.class)))
                 .thenReturn(updated);
 
-        Role result = repository.replacePermissionsOrThrow("EDITOR", List.of("pv", "pr"), NOW);
+        Role result = repository.replacePermissions("EDITOR", List.of("pv", "pr"), NOW);
 
         assertThat(result).isSameAs(updated);
         ArgumentCaptor<Query> query = ArgumentCaptor.forClass(Query.class);
@@ -60,11 +59,10 @@ class RoleRepositoryImplTest {
 
     @Test
     @Tag("critical")
-    void replacePermissionsOrThrow_throwsNotFound_whenNoRoleHasThatName() {
+    void replacePermissions_returnsNull_whenNoRoleHasThatName() {
         when(mongo.findAndModify(any(Query.class), any(Update.class), any(FindAndModifyOptions.class), eq(Role.class)))
                 .thenReturn(null);
 
-        assertThatThrownBy(() -> repository.replacePermissionsOrThrow("GHOST", List.of("pv"), NOW))
-                .isInstanceOf(NotFoundException.class).hasMessageContaining("GHOST");
+        assertThat(repository.replacePermissions("GHOST", List.of("pv"), NOW)).isNull();
     }
 }

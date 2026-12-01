@@ -6,35 +6,42 @@ import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.oauth2.jwt.Jwt;
 
-import java.util.ArrayList;
 import java.util.Collection;
-import java.util.List;
+import java.util.LinkedHashSet;
+import java.util.Map;
+import java.util.Set;
 
 /**
- * Turns the token's RBAC claims into authorities: {@code ROLE_<name>} for each role, and for each permission group
- * {@code <permission>:<scope>}, for example {@code profile:view:any}. A token with scope {@code any} also gets the
- * {@code :self} authority of each group, since reaching any member includes oneself. Unknown shortcodes and scopes
- * are ignored, so a bad claim never grants anything.
+ * Turns the token's {@code roles} claim, a list of {@code {role, pgs, scope}} objects, into authorities:
+ * {@code ROLE_<role>} for each role and {@code <pg>:<scope>} for each permission name of the role, for example
+ * {@code profile:view:any}. An {@code any} scope also gets the {@code :self} authority, since reaching any member
+ * includes oneself. Entries that are not objects, have no role name or have an unknown scope grant nothing, so a bad
+ * claim never grants anything.
  */
 public class RbacAuthoritiesConverter implements Converter<Jwt, Collection<GrantedAuthority>> {
 
     @Override
     public Collection<GrantedAuthority> convert(Jwt jwt) {
-        List<GrantedAuthority> authorities = new ArrayList<>();
-        List<String> roles = jwt.getClaimAsStringList(AccessTokenIssuer.ROLES_CLAIM);
-        if (roles != null) {
-            roles.forEach(r -> authorities.add(new SimpleGrantedAuthority("ROLE_" + r)));
+        Set<GrantedAuthority> authorities = new LinkedHashSet<>();
+        if (!(jwt.getClaim(AccessTokenIssuer.ROLES_CLAIM) instanceof Collection<?> roles)) {
+            return authorities;
         }
-        List<String> groups = jwt.getClaimAsStringList(AccessTokenIssuer.PERMISSION_GROUPS_CLAIM);
-        Scope scope = Scope.fromClaim(jwt.getClaimAsString(AccessTokenIssuer.SCOPE_CLAIM)).orElse(null);
-        if (groups != null && scope != null) {
-            for (String code : groups) {
-                PermissionDefinition.fromShortcode(code).ifPresent(p -> {
-                    authorities.add(new SimpleGrantedAuthority(p.permission() + ":" + scope.claim()));
+        for (Object entry : roles) {
+            if (!(entry instanceof Map<?, ?> grant) || !(grant.get("role") instanceof String role) || role.isBlank()) {
+                continue;
+            }
+            authorities.add(new SimpleGrantedAuthority("ROLE_" + role));
+            Scope scope = grant.get("scope") instanceof String s ? Scope.fromClaim(s).orElse(null) : null;
+            if (scope == null || !(grant.get("pgs") instanceof Collection<?> pgs)) {
+                continue;
+            }
+            for (Object pg : pgs) {
+                if (pg instanceof String name && !name.isBlank()) {
+                    authorities.add(new SimpleGrantedAuthority(name + ":" + scope.claim()));
                     if (scope == Scope.ANY) {
-                        authorities.add(new SimpleGrantedAuthority(p.permission() + ":" + Scope.SELF.claim()));
+                        authorities.add(new SimpleGrantedAuthority(name + ":" + Scope.SELF.claim()));
                     }
-                });
+                }
             }
         }
         return authorities;

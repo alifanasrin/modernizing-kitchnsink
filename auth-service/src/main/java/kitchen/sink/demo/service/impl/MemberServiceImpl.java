@@ -9,10 +9,10 @@ import kitchen.sink.demo.entity.Member;
 import kitchen.sink.demo.exception.ForbiddenException;
 import kitchen.sink.demo.exception.NotFoundException;
 import kitchen.sink.demo.repository.MemberRepository;
-import kitchen.sink.demo.repository.SessionRepository;
 import kitchen.sink.demo.security.PasswordPolicy;
 import kitchen.sink.demo.service.MemberRoleService;
 import kitchen.sink.demo.service.MemberService;
+import kitchen.sink.demo.service.SessionService;
 import kitchen.sink.demo.util.EmailNormalizer;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -33,24 +33,25 @@ public class MemberServiceImpl implements MemberService {
     private final PasswordEncoder passwordEncoder;
     private final PasswordPolicy passwordPolicy;
     private final MemberServiceClient memberServiceClient;
-    private final SessionRepository sessionRepository;
+    private final SessionService sessionService;
     private final MemberRoleService memberRoleService;
     private final Clock clock;
     private static final Logger log = LoggerFactory.getLogger(MemberService.class);
 
     public MemberServiceImpl(MemberRepository memberRepository, PasswordEncoder passwordEncoder,
                          PasswordPolicy passwordPolicy, MemberServiceClient memberServiceClient,
-                         MemberRoleService memberRoleService, SessionRepository sessionRepository, Clock clock) {
+                         MemberRoleService memberRoleService, SessionService sessionService, Clock clock) {
         this.memberRepository = memberRepository;
         this.passwordEncoder = passwordEncoder;
         this.passwordPolicy = passwordPolicy;
         this.memberServiceClient = memberServiceClient;
         this.memberRoleService = memberRoleService;
-        this.sessionRepository = sessionRepository;
+        this.sessionService = sessionService;
         this.clock = clock;
     }
 
     /** Validates the password, saves the member and creates it in member-service (undone if that fails). */
+    @Override
     @Transactional
     public RegistrationResponse registerUser(RegistrationRequest request) {
         log.debug("registering a new member");
@@ -75,6 +76,7 @@ public class MemberServiceImpl implements MemberService {
      * (checked before the member is looked up, so it does not reveal whether another account exists). With scope
      * {@code any} no such match is needed. 404 if there is no such member; repeating the call changes nothing.
      */
+    @Override
     @Transactional
     public void deactivate(String email, String callerEmail, boolean anyScope) {
         String target = EmailNormalizer.normalize(email);
@@ -85,9 +87,9 @@ public class MemberServiceImpl implements MemberService {
         Member member = memberRepository.deactivate(target, clock.instant());
         if (member == null) {
             log.warn("deactivation refused: no such member");
-            throw new NotFoundException("Member not found");
+            throw NotFoundException.member();
         }
-        sessionRepository.deleteByUserId(member.getId());
+        sessionService.revokeAll(member.getId());
         log.info("member {} deactivated", member.getId());
     }
 }

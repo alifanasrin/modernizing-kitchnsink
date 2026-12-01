@@ -3,20 +3,11 @@ spring:
     name: auth-service
 
 
-  data:
-    redis:
-      host: ${VALKEY_HOST:localhost}
-      port: ${VALKEY_PORT:6379}
-
   mongodb:
     uri: mongodb://localhost:27017
     database: auth-db
 
   cloud:
-    # Spring Cloud 2026.0.x is released for Boot 4.2.x and this service is on 4.1.2, so its version check is off.
-    # Remove this when Boot moves to 4.2 (or a release train for 4.1 exists).
-    compatibility-verifier:
-      enabled: false
     openfeign:
       client:
         config:
@@ -24,10 +15,6 @@ spring:
             # a slow member-service must not hold up a registration for long
             connect-timeout: 2000
             read-timeout: 3000
-
-mongock:
-  migration-scan-package:
-    - kitchen.sink.demo.migration
 
 springdoc:
   swagger-ui:
@@ -43,9 +30,6 @@ management:
     propagation:
       # W3C `traceparent` header: read from incoming requests (consume) and added to outgoing calls (produce)
       type: w3c
-    sampling:
-      # 1.0 = trace every request; lower it in busy environments
-      probability: ${TRACING_SAMPLING_PROBABILITY:1.0}
   endpoint:
     health:
       show-details: always
@@ -71,12 +55,6 @@ app:
       refresh-token-ttl: 1d
   mongo:
     # Applied in MongoConfig; override per environment with the env vars
-    connect-timeout-ms: ${MONGO_CONNECT_TIMEOUT_MS:2000}
-    server-selection-timeout-ms: ${MONGO_SERVER_SELECTION_TIMEOUT_MS:3000}
-    socket-timeout-ms: ${MONGO_SOCKET_TIMEOUT_MS:10000}
-    max-pool-size: ${MONGO_MAX_POOL_SIZE:50}
-    wait-queue-timeout-ms: ${MONGO_WAIT_QUEUE_TIMEOUT_MS:3000}
     transactions:
       # needs a replica set (production); set MONGO_TRANSACTIONS_ENABLED=false on a standalone local MongoDB
       enabled: ${MONGO_TRANSACTIONS_ENABLED:true}
-      max-commit-time-ms: ${MONGO_TRANSACTION_MAX_COMMIT_TIME_MS:5000}

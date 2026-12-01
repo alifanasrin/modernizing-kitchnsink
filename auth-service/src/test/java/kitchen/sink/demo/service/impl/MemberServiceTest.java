@@ -57,7 +57,7 @@ class MemberServiceTest {
     MemberServiceClient memberServiceClient;
 
     @Mock
-    kitchen.sink.demo.repository.SessionRepository sessionRepository;
+    kitchen.sink.demo.service.SessionService sessionService;
 
     MemberServiceImpl service;
 
@@ -66,7 +66,7 @@ class MemberServiceTest {
     @BeforeEach
     void setUp() {
         service = new MemberServiceImpl(memberRepository, passwordEncoder, passwordPolicy, memberServiceClient,
-                memberRoleService, sessionRepository, java.time.Clock.fixed(NOW, java.time.ZoneOffset.UTC));
+                memberRoleService, sessionService, java.time.Clock.fixed(NOW, java.time.ZoneOffset.UTC));
     }
 
     private static RegistrationRequest validRequest() {
@@ -221,7 +221,7 @@ class MemberServiceTest {
 
         service.deactivate(" Ann@Example.com ", "ann@example.com", false);
 
-        verify(sessionRepository).deleteByUserId("m1");
+        verify(sessionService).revokeAll("m1");
     }
 
     @Test
@@ -230,7 +230,7 @@ class MemberServiceTest {
         assertThatThrownBy(() -> service.deactivate("bob@example.com", "ann@example.com", false))
                 .isInstanceOf(ForbiddenException.class);
 
-        verifyNoInteractions(memberRepository, sessionRepository);
+        verifyNoInteractions(memberRepository, sessionService);
     }
 
     @Test
@@ -242,7 +242,7 @@ class MemberServiceTest {
 
         service.deactivate("bob@example.com", "ann@example.com", true);
 
-        verify(sessionRepository).deleteByUserId("m2");
+        verify(sessionService).revokeAll("m2");
     }
 
     @Test
@@ -252,7 +252,7 @@ class MemberServiceTest {
         assertThatThrownBy(() -> service.deactivate("nobody@example.com", "ann@example.com", true))
                 .isInstanceOf(NotFoundException.class).hasMessage("Member not found");
 
-        verifyNoInteractions(sessionRepository);
+        verifyNoInteractions(sessionService);
     }
 
     @Test

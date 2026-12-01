@@ -1,10 +1,10 @@
 package kitchen.sink.demo.config;
 
+import kitchen.sink.demo.security.PasswordAuthenticationProvider;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.ProviderManager;
-import org.springframework.security.authentication.dao.DaoAuthenticationProvider;
 import org.springframework.security.core.userdetails.UserDetailsService;
 import org.springframework.security.crypto.password.PasswordEncoder;
 
@@ -13,14 +13,11 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 public class AuthenticationConfig {
 
     /**
-     * Creates the manager used by login. {@code DaoAuthenticationProvider} hides "user not found" behind the same
-     * bad-credentials error as a wrong password and compares against a dummy hash for unknown users, so both take
-     * about the same time.
+     * Creates the manager used by login. {@code PasswordAuthenticationProvider} answers an unknown email with the same
+     * bad-credentials error as a wrong password; it does not equalize the response time.
      */
     @Bean
     AuthenticationManager authenticationManager(UserDetailsService userDetailsService, PasswordEncoder passwordEncoder) {
-        DaoAuthenticationProvider provider = new DaoAuthenticationProvider(userDetailsService);
-        provider.setPasswordEncoder(passwordEncoder);
-        return new ProviderManager(provider);
+        return new ProviderManager(new PasswordAuthenticationProvider(userDetailsService, passwordEncoder));
     }
 }

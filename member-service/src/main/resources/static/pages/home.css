@@ -22,6 +22,8 @@ th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid rgba(255,
 th { opacity: 0.75; font-weight: 600; }
 .pager { display: flex; gap: 16px; align-items: center; margin: 12px 0 0; }
 .pager a { color: #fff; }
+.pager .pages { display: flex; gap: 8px; }
+.pager .current { font-weight: 700; padding: 0 8px; border-radius: 6px; background: rgba(255, 255, 255, 0.25); }
 .layout { display: flex; min-height: 100vh; background: #0b0d22; }
 .layout .hero { flex: 1; }
 .sidebar { width: 320px; flex-shrink: 0; padding: 24px 20px; background: rgba(15, 16, 40, 0.95); border-right: 1px solid rgba(255, 255, 255, 0.15); overflow-y: auto; }
@@ -33,3 +35,14 @@ th { opacity: 0.75; font-weight: 600; }
 .nav { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
 .nav a { display: block; padding: 10px 12px; border-radius: 8px; color: #fff; text-decoration: none; font-weight: 600; }
 .nav a:hover { background: rgba(255, 255, 255, 0.15); }
+
+.page-size { display: flex; gap: 10px; align-items: center; margin: 16px 0 0; padding-top: 14px; border-top: 1px solid rgba(255, 255, 255, 0.15); font-size: 0.9rem; }
+.page-size label { display: flex; gap: 10px; align-items: center; opacity: 0.85; }
+.page-size select { appearance: none; padding: 6px 30px 6px 12px; font: inherit; color: #fff; cursor: pointer; border: 1px solid rgba(255, 255, 255, 0.35); border-radius: 8px; background: rgba(255, 255, 255, 0.08) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='white' stroke-width='1.5'/%3E%3C/svg%3E") no-repeat right 10px center; }
+.page-size select option { color: #111; background: #fff; }
+.page-size select:hover { border-color: #fff; }
+.page-size select:focus-visible, .page-size .btn:focus-visible { outline: 2px solid #7c86ff; outline-offset: 2px; }
+.page-size .btn { min-width: 0; padding: 6px 16px; font-size: 0.9rem; border-radius: 8px; }
+.hero { position: relative; }
+.logout { position: absolute; top: 20px; right: 6vw; margin: 0; }
+.logout .btn { min-width: 0; padding: 8px 18px; background: rgba(15, 16, 40, 0.6); }

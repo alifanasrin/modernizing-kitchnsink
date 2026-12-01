@@ -6,7 +6,7 @@
 
 - Java 21, Spring Boot 4.1.2, Maven (wrapper included)
 - Spring Web MVC, Bean Validation, Spring Data MongoDB
-- Mongock (versioned DB migrations), MapStruct, Lombok
+- MapStruct, Lombok
 - springdoc OpenAPI / Swagger UI, Spring Boot Actuator
 - JUnit 5, Mockito, JaCoCo
 
@@ -18,7 +18,6 @@ The service will not start (or log in) unless these are available:
 |---|---|---|
 | JDK 21 | | |
 | MongoDB | `mongodb://localhost:27017`, database `membership` (a **replica set** in production, for transactions) | Set `spring.mongodb.uri` in `application.yaml` for another instance |
-| Valkey / Redis | `localhost:6379` (`VALKEY_HOST`, `VALKEY_PORT`) | Stores the per-IP rate-limit buckets; if unreachable, requests are rejected with 503 |
 | JWT RSA key pair | env vars `JWT_PRIVATE_KEY` + `JWT_PUBLIC_KEY` (the PEM text itself) | PKCS#8 private key and X.509 public key, 2048 bits or more; tokens are signed RS256. The app refuses to start without a valid, matching pair |
 
 Traces are never exported (no collector needed); trace ids are only used in logs and `traceparent` propagation.
@@ -27,7 +26,6 @@ Start the dependencies quickly with Docker:
 
 ```bash
 docker run -d --name mongo  -p 27017:27017 mongo:7
-docker run -d --name valkey -p 6379:6379 valkey/valkey:8
 ```
 
 Create the key pair once (skip if you already have one). Keep the files outside the repository, or in the git-ignored `keys/` directory:
@@ -56,9 +54,6 @@ The whole PEM text is expected, including the `BEGIN`/`END` lines; a literal `
 | `JWT_ISSUER` | `http://localhost:8080/auth-service` | The `iss` claim of access tokens; tokens with another issuer are rejected |
 | `JWT_PRIVATE_KEY` / `JWT_PUBLIC_KEY` | none (required) | The PEM contents of the RS256 signing and verification keys |
 | `MONGO_TRANSACTIONS_ENABLED` | `true` | Enables `@Transactional` on MongoDB. Needs a replica set (production). On a standalone local MongoDB set it to `false`, or transactional methods fail |
-| `VALKEY_HOST` / `VALKEY_PORT` | `localhost` / `6379` | Rate-limit store |
-| `MONGO_CONNECT_TIMEOUT_MS`, `MONGO_SERVER_SELECTION_TIMEOUT_MS`, `MONGO_SOCKET_TIMEOUT_MS`, `MONGO_MAX_POOL_SIZE`, `MONGO_WAIT_QUEUE_TIMEOUT_MS` | 2000, 3000, 10000, 50, 3000 | Mongo client tuning |
-| `TRACING_SAMPLING_PROBABILITY` | `1.0` | Share of requests that get a trace id (no export) |
 
 ## Build and run
 
@@ -72,12 +67,6 @@ Or run the jar directly:
 ```bash
 java -jar target/auth-service-0.0.1-SNAPSHOT.jar
 ```
-
-On startup, Mongock applies the migrations in `kitchen.sink.demo.migration`:
-
-- `V001`: unique index `uk_member_email` on `email`
-- `V002`: `$jsonSchema` validator limiting `name` to 25 characters (replaced by `V014`, which splits `name` into `first_name`/`last_name` and removes `memberId`)
-- later units add the session collection and its TTL index, the OAuth collections and (removed again by `V012`) the MFA challenge
 
 ## Tests
 
@@ -133,7 +122,6 @@ dto/          request and response records
 mapper/       MapStruct mappers
 exception/    custom exceptions and GlobalExceptionHandler
 config/       Mongo, validation and Swagger configuration
-migration/    Mongock change units
 ```
 
 - Registration: ⧉ https://claude.ai/artifact/CmHgCxCRc9mz4zj9dLDAVh

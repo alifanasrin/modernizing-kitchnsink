@@ -1,8 +1,6 @@
 package kitchen.sink.demo.entity;
 
-import jakarta.validation.constraints.Pattern;
-import jakarta.validation.constraints.NotBlank;
-import jakarta.validation.constraints.Size;
+
 import lombok.AllArgsConstructor;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
@@ -20,22 +18,15 @@ public class Member {
     private String id;
 
     @Field(name = "email")
-    @NotBlank(message = "email is required")
     private String email;
 
     @Field(name = "phone_number")
-    @NotBlank(message = "phone no is required")
-    @Size(min = 10, max = 12, message = "Size of phone no must be between 10 to 12")
-    @Pattern(regexp = "^[0-9]*$", message = "phone no must only be digit")
     private String phoneNo;
 
-    @NotBlank(message = "First name is required")
-    @Size(max = 25, message = "First name must not exceed 25 characters")
     @Field(name = "first_name")
     private String firstName;
 
     /** Null on members registered with a single-word name before the name was split. */
-    @Size(max = 25, message = "Last name must not exceed 25 characters")
     @Field(name = "last_name")
     private String lastName;
 
@@ -49,6 +40,15 @@ public class Member {
 
     public boolean active() {
         return deactivatedAt == null;
+    }
+
+    public boolean hasPassword() {
+        return passwordHash != null;
+    }
+
+    /** Only an active member with a password can sign in. */
+    public boolean canLogIn() {
+        return hasPassword() && active();
     }
 
     public Member(String email, String phoneNumber, String firstName, String lastName) {

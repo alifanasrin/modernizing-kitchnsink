@@ -2,7 +2,6 @@ package kitchen.sink.demo.controller;
 
 import kitchen.sink.demo.config.SecurityConfig;
 import kitchen.sink.demo.dto.response.TokenResponse;
-import kitchen.sink.demo.exception.AuthenticationFailedException;
 import kitchen.sink.demo.exception.GlobalExceptionHandler;
 import kitchen.sink.demo.security.JwtService;
 import kitchen.sink.demo.service.AuthService;
@@ -14,9 +13,7 @@ import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
-import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
-import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.security.oauth2.jwt.JwtEncoder;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
 import org.springframework.test.context.ContextConfiguration;
@@ -29,14 +26,11 @@ import java.time.Instant;
 import java.util.List;
 
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
-import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -57,7 +51,7 @@ class SecurityConfigTest {
 
     @MockitoBean kitchen.sink.demo.service.RoleService roleService;
     @MockitoBean kitchen.sink.demo.service.MemberRoleService memberRoleService;
-    @MockitoBean kitchen.sink.demo.service.impl.RolePermissionService rolePermissionService;
+    @MockitoBean kitchen.sink.demo.service.RolePermissionService rolePermissionService;
     @MockitoBean MemberService memberService;
     @MockitoBean AuthService authService;
     @MockitoBean kitchen.sink.demo.service.TokenExchangeService tokenExchangeService;
@@ -255,28 +249,32 @@ class SecurityConfigTest {
         org.assertj.core.api.Assertions.assertThat(jwt.getClaimAsString("ip")).isEqualTo("203.0.113.7");
     }
 
-    private String tokenWith(java.util.List<String> roles, java.util.List<String> pg, kitchen.sink.demo.enumeration.Scope scope) {
+    private String tokenWith(String role, java.util.List<String> pgs, String scope) {
         return jwtService.issueAccessToken("ann@example.com", "sess1", java.util.List.of(AUD), "spa", "1.2.3.4",
                 Instant.now(), Instant.now().plus(Duration.ofDays(7)),
-                new kitchen.sink.demo.security.Access(roles, pg, scope));
+                new kitchen.sink.demo.security.Access(java.util.List.of(
+                        new kitchen.sink.demo.security.Access.RoleGrant(role, pgs, scope))));
     }
 
     @Test
     @Tag("critical")
-    void accessToken_carriesRolesPermissionGroupShortcodesAndScope() {
-        var jwt = jwtDecoder.decode(tokenWith(List.of("ADMIN"), List.of("pv", "pu"), kitchen.sink.demo.enumeration.Scope.ANY));
+    void accessToken_carriesRolesAndPermissionGroupsWithTheirScope() {
+        var jwt = jwtDecoder.decode(tokenWith("ADMIN", List.of("profile:view", "profile:update"), "any"));
 
-        org.assertj.core.api.Assertions.assertThat(jwt.getClaimAsStringList("roles")).containsExactly("ADMIN");
-        org.assertj.core.api.Assertions.assertThat(jwt.getClaimAsStringList("pg")).containsExactly("pv", "pu");
-        org.assertj.core.api.Assertions.assertThat(jwt.getClaimAsString("scope")).isEqualTo("any");
+        org.assertj.core.api.Assertions.assertThat(jwt.<List<java.util.Map<String, Object>>>getClaim("roles"))
+                .containsExactly(java.util.Map.of("role", "ADMIN", "pgs", List.of("profile:view", "profile:update"), "scope", "any"));
+        org.assertj.core.api.Assertions.assertThat(jwt.getClaim("pg") == null).isTrue();
+        org.assertj.core.api.Assertions.assertThat(jwt.getClaim("scope") == null).isTrue();
     }
 
-    private static final String ROLE_BODY = "{\"name\":\"Editor\",\"permissionCodes\":[\"pv\"],\"scope\":\"SELF\"}";
+    private static final String ROLE_BODY = "{\"name\":\"Editor\",\"permissionCodes\":[\"profile:view\"],\"scope\":\"SELF\"}";
 
     private String roleToken(List<String> pg, kitchen.sink.demo.enumeration.Scope scope) {
         return jwtService.issueAccessToken("ann@example.com", "sess1", List.of(AUD), "spa", "1.2.3.4",
                 Instant.now(), Instant.now().plus(Duration.ofDays(7)),
-                new kitchen.sink.demo.security.Access(List.of("ADMIN"), pg, scope));
+                new kitchen.sink.demo.security.Access(List.of(new kitchen.sink.demo.security.Access.RoleGrant("ADMIN",
+                        pg,
+                        scope.claim()))));
     }
 
     @Test
@@ -293,7 +291,7 @@ class SecurityConfigTest {
                 "Editor", List.of("profile:view"), "self"));
 
         mockMvc.perform(post("/roles").header("Authorization",
-                                "Bearer " + roleToken(List.of("ru"), kitchen.sink.demo.enumeration.Scope.ANY))
+                                "Bearer " + roleToken(List.of("role:update"), kitchen.sink.demo.enumeration.Scope.ANY))
                         .contentType(MediaType.APPLICATION_JSON).content(ROLE_BODY))
                 .andExpect(status().isCreated());
     }
@@ -302,7 +300,7 @@ class SecurityConfigTest {
     @Tag("critical")
     void createRole_withRoleUpdatePermissionGroupButOnlySelfScope_is403() throws Exception {
         mockMvc.perform(post("/roles").header("Authorization",
-                                "Bearer " + roleToken(List.of("ru"), kitchen.sink.demo.enumeration.Scope.SELF))
+                                "Bearer " + roleToken(List.of("role:update"), kitchen.sink.demo.enumeration.Scope.SELF))
                         .contentType(MediaType.APPLICATION_JSON).content(ROLE_BODY))
                 .andExpect(status().isForbidden());
         verifyNoInteractions(roleService);
@@ -313,7 +311,7 @@ class SecurityConfigTest {
     void createRole_withoutRoleUpdatePermissionGroup_is403() throws Exception {
         // every other group (role:view, role:delete, profile:update ...) is not enough, even with any scope
         mockMvc.perform(post("/roles").header("Authorization",
-                                "Bearer " + roleToken(List.of("rv", "rd", "pu", "pv"), kitchen.sink.demo.enumeration.Scope.ANY))
+                                "Bearer " + roleToken(List.of("role:view", "role:delete", "profile:update", "profile:view"), kitchen.sink.demo.enumeration.Scope.ANY))
                         .contentType(MediaType.APPLICATION_JSON).content(ROLE_BODY))
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.status").value(403));
@@ -358,18 +356,18 @@ class SecurityConfigTest {
         mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put("/roles/EDITOR/permission-codes").contentType(MediaType.APPLICATION_JSON).content(body))
                 .andExpect(status().isUnauthorized());
         mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put("/roles/EDITOR/permission-codes")
-                        .header("Authorization", "Bearer " + roleToken(List.of("rv", "pu"), kitchen.sink.demo.enumeration.Scope.ANY))
+                        .header("Authorization", "Bearer " + roleToken(List.of("role:view", "profile:update"), kitchen.sink.demo.enumeration.Scope.ANY))
                         .contentType(MediaType.APPLICATION_JSON).content(body))
                 .andExpect(status().isForbidden());
         mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put("/roles/EDITOR/permission-codes")
-                        .header("Authorization", "Bearer " + roleToken(List.of("ru"), kitchen.sink.demo.enumeration.Scope.ANY))
+                        .header("Authorization", "Bearer " + roleToken(List.of("role:update"), kitchen.sink.demo.enumeration.Scope.ANY))
                         .contentType(MediaType.APPLICATION_JSON).content(body))
                 .andExpect(status().isOk());
     }
 
     @Test
     @Tag("critical")
-    void deleteRole_needsTheRoleDeletePermissionGroup_whateverTheScope() throws Exception {
+    void deleteRole_needsTheRoleDeletePermissionGroup_withScopeAny() throws Exception {
         var any = kitchen.sink.demo.enumeration.Scope.ANY;
         var self = kitchen.sink.demo.enumeration.Scope.SELF;
 
@@ -377,15 +375,17 @@ class SecurityConfigTest {
                 .andExpect(status().isUnauthorized());
         // every other group (role:update, role:view ...) is not role:delete, even with scope any
         mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete("/roles/Editor")
-                        .header("Authorization", "Bearer " + roleToken(List.of("ru", "rv", "pu", "pv"), any)))
+                        .header("Authorization", "Bearer " + roleToken(List.of("role:update", "role:view", "profile:update", "profile:view"), any)))
                 .andExpect(status().isForbidden());
-        // role:delete is enough with either scope
-        for (var scope : List.of(self, any)) {
-            mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete("/roles/Editor")
-                            .header("Authorization", "Bearer " + roleToken(List.of("rd"), scope)))
-                    .andExpect(status().isNoContent());
-        }
-        verify(roleService, org.mockito.Mockito.times(2)).delete("Editor");
+        // role:delete with scope self is not enough
+        mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete("/roles/Editor")
+                        .header("Authorization", "Bearer " + roleToken(List.of("role:delete"), self)))
+                .andExpect(status().isForbidden());
+        // role:delete with scope any is
+        mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete("/roles/Editor")
+                        .header("Authorization", "Bearer " + roleToken(List.of("role:delete"), any)))
+                .andExpect(status().isNoContent());
+        verify(roleService, org.mockito.Mockito.times(1)).delete("Editor");
     }
 
     @Test
@@ -398,15 +398,15 @@ class SecurityConfigTest {
                 .andExpect(status().isUnauthorized());
         // another permission group is not enough, even with scope any
         mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post("/member/deactivate/ann@example.com")
-                        .header("Authorization", "Bearer " + roleToken(List.of("ru", "rd", "pu"), any)))
+                        .header("Authorization", "Bearer " + roleToken(List.of("role:update", "role:delete", "profile:update"), any)))
                 .andExpect(status().isForbidden());
         // self scope: the controller passes anyScope=false, any scope: true (the token's sub is ann@example.com)
         mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post("/member/deactivate/ann@example.com")
-                        .header("Authorization", "Bearer " + roleToken(List.of("ad"), self)))
+                        .header("Authorization", "Bearer " + roleToken(List.of("account:deactivate"), self)))
                 .andExpect(status().isNoContent());
         verify(memberService).deactivate("ann@example.com", "ann@example.com", false);
         mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post("/member/deactivate/bob@example.com")
-                        .header("Authorization", "Bearer " + roleToken(List.of("ad"), any)))
+                        .header("Authorization", "Bearer " + roleToken(List.of("account:deactivate"), any)))
                 .andExpect(status().isNoContent());
         verify(memberService).deactivate("bob@example.com", "ann@example.com", true);
     }
@@ -436,15 +436,15 @@ class SecurityConfigTest {
                 .andExpect(status().isUnauthorized());
         // role:update with scope self, and other groups with scope any, are both refused
         mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post(path)
-                        .header("Authorization", "Bearer " + roleToken(List.of("ru"), kitchen.sink.demo.enumeration.Scope.SELF))
+                        .header("Authorization", "Bearer " + roleToken(List.of("role:update"), kitchen.sink.demo.enumeration.Scope.SELF))
                         .contentType(MediaType.APPLICATION_JSON).content(body))
                 .andExpect(status().isForbidden());
         mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post(path)
-                        .header("Authorization", "Bearer " + roleToken(List.of("rv", "rd"), kitchen.sink.demo.enumeration.Scope.ANY))
+                        .header("Authorization", "Bearer " + roleToken(List.of("role:view", "role:delete"), kitchen.sink.demo.enumeration.Scope.ANY))
                         .contentType(MediaType.APPLICATION_JSON).content(body))
                 .andExpect(status().isForbidden());
         mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post(path)
-                        .header("Authorization", "Bearer " + roleToken(List.of("ru"), kitchen.sink.demo.enumeration.Scope.ANY))
+                        .header("Authorization", "Bearer " + roleToken(List.of("role:update"), kitchen.sink.demo.enumeration.Scope.ANY))
                         .contentType(MediaType.APPLICATION_JSON).content(body))
                 .andExpect(status().isOk());
     }

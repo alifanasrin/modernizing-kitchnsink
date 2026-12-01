@@ -2,7 +2,6 @@ package kitchen.sink.demo.service.impl;
 
 import kitchen.sink.demo.constant.Constant;
 import kitchen.sink.demo.entity.Session;
-import kitchen.sink.demo.exception.AuthenticationFailedException;
 import kitchen.sink.demo.exception.InvalidGrantException;
 import kitchen.sink.demo.repository.SessionRepository;
 import kitchen.sink.demo.service.SessionService;
@@ -51,12 +50,8 @@ public class SessionServiceImpl implements SessionService {
     public Session rotateRefreshToken(String clientId, String presentedHash, String newHash) {
         log.info("rotating refresh token in session");
         Instant now = clock.instant();
-        Session rotated = sessionRepository.rotateRefreshToken(clientId, presentedHash, newHash, now);
-        if (rotated == null) {
-            log.error("no such refresh token present");
-            throw new InvalidGrantException(Constant.BAD_GRANT);
-        }
-        return rotated;
+        return sessionRepository.rotateRefreshToken(clientId, presentedHash, newHash, now)
+                .orElseThrow(()-> new InvalidGrantException(Constant.BAD_GRANT));
     }
 
     /** Deletes the session with the given id; its refresh token stops working because nothing holds its hash. */
@@ -64,5 +59,11 @@ public class SessionServiceImpl implements SessionService {
     public void revoke(String sessionId) {
         log.info("revoking (deleting) session {}", sessionId);
         sessionRepository.deleteById(sessionId);
+    }
+
+    @Override
+    public void revokeAll(String userId) {
+        log.info("revoking (deleting) every session of user {}", userId);
+        sessionRepository.deleteByUserId(userId);
     }
 }

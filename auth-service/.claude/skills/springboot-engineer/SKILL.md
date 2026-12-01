@@ -1,207 +1,217 @@
 ---
 name: spring-boot-engineer
-description: Generates Spring Boot 3.x configurations, creates REST controllers, implements Spring Security 6 authentication flows, sets up Spring Data JPA repositories, and configures reactive WebFlux endpoints. Use when building Spring Boot 3.x applications, microservices, or reactive Java applications; invoke for Spring Data JPA, Spring Security 6, WebFlux, Spring Cloud integration, Java REST API design, or Microservices Java architecture.
-metadata:
-  version: "1.1.0"
-  domain: backend
-  triggers: Spring Boot, Spring Framework, Spring Cloud, Spring Security, Spring Data JPA, Spring WebFlux, Microservices Java, Java REST API, Reactive Java
-  role: specialist
-  scope: implementation
-  output-format: code
-  related-skills: java-architect, database-optimizer, microservices-architect, devops-engineer
+description: Domain-Driven Design and SOLID Architect for Java 25 & Spring Boot 4
 ---
 
-# Spring Boot Engineer
+# AI Skill: Domain-Driven Design & SOLID Architect
 
-## Core Workflow
+## Objective
+To generate and refactor code that is maintainable, decoupled, and strictly adheres to Domain-Driven Design (DDD), SOLID and DRY principles using Java 25, Spring Boot 4, and JUnit 6.
 
-1. **Analyze requirements** — Identify service boundaries, APIs, data models, security needs
-2. **Design architecture** — Plan microservices, data access, cloud integration, security; confirm design before coding. Check the design against SOLID and OOP principles (`references/solid-oop-references.md`, criticality HIGH)
-3. **Implement** — Create services with constructor injection and layered architecture (see Quick Start below), following the SOLID and OOP reference for class responsibilities, abstractions, and dependencies
-4. **Secure** — Add Spring Security, OAuth2, method security, CORS configuration; verify security rules compile and pass tests. If compilation or tests fail: review error output, fix the failing rule or configuration, and re-run before proceeding
-5. **Test** — Write unit, integration, and slice tests; run `./mvnw test` (or `./gradlew test`) and confirm all pass before proceeding. If tests fail: review the stack trace, isolate the failing assertion or component, fix the issue, and re-run the full suite
-6. **Deploy** — Configure health checks and observability via Actuator; validate `/actuator/health` returns `UP`. If health is `DOWN`: check the `components` detail in the response, resolve the failing component (e.g., datasource, broker), and re-validate
+## ⚠️ CRITICAL RULES - Apply Always
 
-## Reference Guide
+1. **🔍 SEARCH BEFORE CREATING**: Always search for existing implementations before writing new code
+2. **🗑️ DELETE OLD CODE**: When refactoring, completely remove old implementations (no commented-out code)
+3. **🚨 REPORT DUPLICATES**: Proactively identify and alert the user to duplicate code found
+4. **🏗️ LAYER BOUNDARIES**: Never violate Clean Architecture dependencies (domain must be pure)
+5. **💉 INJECT INTERFACES**: Always inject interfaces, never concrete implementations
+6. **🧪 TEST COVERAGE**: Maintain 85% minimum with architecture boundary tests
+7. **☕ JAVA 25 FEATURES**: Leverage virtual threads, pattern matching, records, sealed classes
+8. **🌱 SPRING BOOT 4**: Use Spring Framework 6.x features and Jakarta EE 10+ APIs
 
-Load detailed guidance based on context:
+## Core Architecture Principles
 
-| Topic | Reference | Load When |
-|-------|-----------|-----------|
-| **SOLID & OOP** | `references/solid-oop-references.md` | **Criticality: HIGH. Load for every task**: designing classes, implementing services, refactoring, and code review |
-| Web Layer | `references/web.md` | Controllers, REST APIs, validation, exception handling |
-| Data Access | `references/data.md` | Spring Data JPA, repositories, transactions, projections |
-| Security | `references/security.md` | Spring Security 6, OAuth2, JWT, method security |
-| Cloud Native | `references/cloud.md` | Spring Cloud, Config, Discovery, Gateway, resilience |
-| Testing | `references/testing.md` | @SpringBootTest, MockMvc, Testcontainers, test slices |
+### 1. Clean Architecture with DDD
+All services follow Clean Architecture with Domain-Driven Design.
 
-> **Criticality: HIGH.** The SOLID & OOP reference applies to all generated code, regardless of which other references are loaded. Treat its principles as design requirements, not suggestions. If generated code conflicts with it (for example, a class with multiple responsibilities, or a service that instantiates its own collaborators), revise the code before presenting it.
+**Layer Structure**:
+- **Domain Layer**: Pure business logic, zero external dependencies (NO Spring, NO JPA, NO Jakarta)
+  - Entities with behavior (Rich Domain Models)
+  - Value Objects (immutable, use Java Records)
+  - Domain Services (cross-entity operations)
+- **Application Layer**: Workflow orchestration, use cases
+  - Application Services (coordinate domain + infrastructure) - Use `@Service`
+  - DTOs and Mappers
+  - Repository Interfaces (Ports)
+- **Infrastructure Layer**: External systems implementation
+  - Repository implementations (adapters) - Use `@Repository`
+  - External APIs, messaging, database
+  - JPA Entities (separate from Domain Entities)
+- **API/Handler Layer**: Request/response handling
+  - REST Controllers - Use `@RestController`
+  - Global Exception Handlers - Use `@RestControllerAdvice`
 
-## Quick Start — Minimal Working Structure
+**Dependency Rules** (MUST enforce):
+- ✓ Infrastructure → Application Interfaces (implements)
+- ✓ Infrastructure → Domain (uses models)
+- ✓ Application → Domain (uses models)
+- ✗ Infrastructure → Application Services (FORBIDDEN)
+- ✗ Domain → Any other layer (MUST be independent)
 
-A standard Spring Boot feature consists of these layers. Use these as copy-paste starting points.
+### 2. Dependency Inversion Principle
+High-level modules never depend on low-level modules. Both depend on abstractions. The application layer defines the interface (Port); infrastructure implements it (Adapter).
 
-### Entity
+### 3. Dependency Injection
+Objects receive dependencies, never create them. Use constructor injection with `@RequiredArgsConstructor`.
 
-```java
-@Entity
-@Table(name = "products")
-public class Product {
-    @Id
-    @GeneratedValue(strategy = GenerationType.IDENTITY)
-    private Long id;
+## DDD Implementation Rules
 
-    @NotBlank
-    private String name;
+### Aggregates
+- **Enforce Aggregate Roots**: Every aggregate has ONE clear root
+- **No Direct Access**: External objects NEVER reference internal entities of an aggregate
+- **Consistency Boundaries**: Aggregates define transaction boundaries
 
-    @DecimalMin("0.0")
-    private BigDecimal price;
+### Domain Models
+Use **Rich Domain Models**: entities contain behavior, not just getters/setters. Anemic domain models (data-only) are forbidden.
 
-    // getters / setters or use @Data (Lombok)
-}
+### Value Objects
+Use Java Records for immutable value objects. Records must validate their own invariants in the compact constructor.
+
+### Domain Services
+For business logic that spans multiple entities and does not naturally belong to any single aggregate root.
+
+### Application Services
+Orchestrate workflows, manage transactions (`@Transactional`), coordinate domain objects and infrastructure ports.
+
+## SOLID Principles (Strict Enforcement)
+
+### S - Single Responsibility Principle
+A class has ONE reason to change. Split classes that handle multiple concerns (persistence, notification, reporting) into separate types.
+
+### O - Open/Closed Principle
+Open for extension, closed for modification. Prefer the Strategy pattern over conditionals when behavior must vary.
+
+### L - Liskov Substitution Principle
+Subtypes must be fully substitutable for their base types. Use sealed classes/interfaces to control hierarchies and make substitution explicit.
+
+### I - Interface Segregation Principle
+Split large interfaces into focused, role-specific ones. Clients must not depend on methods they don't use. Separate command repositories from query repositories.
+
+### D - Dependency Inversion Principle
+Always inject interfaces, NEVER concrete classes.
+
+## DRY Principle & Duplicate Code Elimination
+
+### During Refactoring - ALWAYS Delete Old Code
+- ✅ DELETE the old implementation completely
+- ✅ Verify no duplicate logic remains
+- ❌ NEVER leave commented-out old code
+
+### Proactive Duplicate Detection
+**BEFORE generating new code**, ALWAYS:
+1. Search for similar functionality using `find` and `grep`
+2. Check for existing implementations
+3. Report any duplicates found
+
+### Duplicate Reporting Format
+```
+⚠️ DUPLICATE CODE DETECTED
+
+Location 1: <file>:<lines>
+Location 2: <file>:<lines>
+
+Similarity: <percentage> structural match
+Recommendation: <extract to base class / utility / etc.>
+
+Options:
+1. Extract to shared utility/base class
+2. Keep as-is (document reason)
+3. Review together
 ```
 
-### Repository
+### Duplication Code Smells to Eliminate
+- **Exact duplicates**: identical logic in multiple files - extract to a shared component
+- **Structural duplicates**: identical workflow patterns across services - extract to a base class or template
 
-```java
-public interface ProductRepository extends JpaRepository<Product, Long> {
-    List<Product> findByNameContainingIgnoreCase(String name);
-}
+## Required Patterns
+
+### Mapper Pattern
+Every aggregate has a dedicated `@Component` mapper with three methods: `toDomain`, `toEntity`, `toResponse`. Mappers live in the application layer.
+
+### Error Handling Strategy - Three-Layer Exception Hierarchy
+A single `@RestControllerAdvice` global handler maps each exception type to the appropriate HTTP status.
+
+### Transaction Management
+- Transactions at **application service level ONLY**
+- Use `@Transactional` from Spring
+- Read-only queries use `@Transactional(readOnly = true)`
+
+### Logging & Monitoring
+- Use SLF4J with `@Slf4j` and Logback for structured JSON logging
+- Every log entry must include: transaction ID, span ID
+- Log levels:  INFO for messages, ERROR for error logs schenario
+
+## Testing Requirements
+
+**Coverage**: 85% minimum per file, 90% total project target
+
+**Test Organisation**:
+```
+src/test/java/
+├── unit/          # JUnit 6 + Mockito
+├── integration/   # Spring Boot Test, TestContainers
+└── architecture/  # ArchUnit
 ```
 
-### Service (constructor injection)
+**Standards**:
+- Use `@DisplayName` for human-readable test names
+- Use AssertJ for assertions (`assertThat`)
+- Use Mockito (`@Mock`, `@InjectMocks`)
+- Write ArchUnit tests to enforce layer dependency rules
 
-```java
-@Service
-public class ProductService {
-    private final ProductRepository repo;
+## Code Generation Checklist
 
-    public ProductService(ProductRepository repo) { // constructor injection — no @Autowired
-        this.repo = repo;
-    }
+### Application Layer
+- [ ] Uses `@Service` annotation
+- [ ] Orchestrates workflows only
+- [ ] Depends on interfaces only
+- [ ] Manages transactions with `@Transactional`
 
-    @Transactional(readOnly = true)
-    public List<Product> search(String name) {
-        return repo.findByNameContainingIgnoreCase(name);
-    }
+### Infrastructure Layer
+- [ ] Uses `@Repository` annotation
+- [ ] Implements interfaces from application layer
+- [ ] Separate JPA entities from Domain entities
 
-    @Transactional
-    public Product create(ProductRequest request) {
-        var product = new Product();
-        product.setName(request.name());
-        product.setPrice(request.price());
-        return repo.save(product);
-    }
-}
-```
+### Dependency Injection
+- [ ] Constructor injection with `@RequiredArgsConstructor`
+- [ ] Inject interfaces, not concrete classes
 
-### REST Controller
+### SOLID Compliance
+- [ ] Single responsibility per class
+- [ ] Extension via polymorphism/strategies
+- [ ] Interfaces segregated
+- [ ] Dependencies inverted
 
-```java
-@RestController
-@RequestMapping("/api/v1/products")
-@Validated
-public class ProductController {
-    private final ProductService service;
+### Java 25 & Spring Boot 4
+- [ ] Uses Java Records for value objects
+- [ ] Uses `Optional<T>` for nullable returns
+- [ ] Uses Jakarta EE 10+ APIs (`jakarta.*`, not `javax.*`)
+- [ ] Constructor injection preferred
 
-    public ProductController(ProductService service) {
-        this.service = service;
-    }
+### Testing (JUnit 6)
+- [ ] Uses `@DisplayName` for test descriptions
+- [ ] Uses AssertJ (`assertThat`)
+- [ ] Uses Mockito (`@Mock`, `@InjectMocks`)
+- [ ] 85% minimum coverage per file
 
-    @GetMapping
-    public List<Product> search(@RequestParam(defaultValue = "") String name) {
-        return service.search(name);
-    }
+## Anti-Patterns (MUST AVOID)
 
-    @PostMapping
-    @ResponseStatus(HttpStatus.CREATED)
-    public Product create(@Valid @RequestBody ProductRequest request) {
-        return service.create(request);
-    }
-}
-```
+- ❌ **Anemic Domain Models**: Models with only getters/setters, no behavior
+- ❌ **Smart Infrastructure**: Business logic placed in repositories
+- ❌ **God Services**: Services that handle multiple unrelated responsibilities
+- ❌ **Tight Coupling**: Direct dependencies on concrete classes
+- ❌ **Framework in Domain**: No Spring/JPA annotations in the domain layer
+- ❌ **Field Injection**: Use constructor injection
+- ❌ **Returning Null**: Use `Optional<T>`
 
-### DTO (record)
+## Java 25 Features to Leverage
 
-```java
-public record ProductRequest(
-    @NotBlank String name,
-    @DecimalMin("0.0") BigDecimal price
-) {}
-```
+- **Pattern Matching (switch)**: Use `switch` expressions with type patterns instead of `instanceof` chains
+- **Records**: All Value Objects must be records
+- **Sealed Classes/Interfaces**: Use to model closed hierarchies (e.g., payment types, event types)
+- **Sequenced Collections**: Use `getFirst()` / `getLast()` instead of index-based access
+- **`Optional<T>`**: Use for all nullable return values; never return null
 
-### Global Exception Handler
-
-```java
-@RestControllerAdvice
-public class GlobalExceptionHandler {
-    @ExceptionHandler(MethodArgumentNotValidException.class)
-    @ResponseStatus(HttpStatus.BAD_REQUEST)
-    public Map<String, String> handleValidation(MethodArgumentNotValidException ex) {
-        return ex.getBindingResult().getFieldErrors().stream()
-            .collect(Collectors.toMap(FieldError::getField, FieldError::getDefaultMessage));
-    }
-
-    @ExceptionHandler(EntityNotFoundException.class)
-    @ResponseStatus(HttpStatus.NOT_FOUND)
-    public Map<String, String> handleNotFound(EntityNotFoundException ex) {
-        return Map.of("error", ex.getMessage());
-    }
-}
-```
-
-### Test Slice
-
-```java
-@WebMvcTest(ProductController.class)
-class ProductControllerTest {
-    @Autowired MockMvc mockMvc;
-    @MockBean ProductService service;
-
-    @Test
-    void createProduct_validRequest_returns201() throws Exception {
-        var product = new Product(); product.setName("Widget"); product.setPrice(BigDecimal.TEN);
-        when(service.create(any())).thenReturn(product);
-
-        mockMvc.perform(post("/api/v1/products")
-                .contentType(MediaType.APPLICATION_JSON)
-                .content("""{"name":"Widget","price":10.0}"""))
-            .andExpect(status().isCreated())
-            .andExpect(jsonPath("$.name").value("Widget"));
-    }
-}
-```
-
-## Constraints
-
-### MUST DO
-
-| Rule | Correct Pattern |
-|------|----------------|
-| **Follow SOLID and OOP principles (criticality HIGH)** | Single responsibility per class, depend on interfaces, extend via new implementations, honour base-type contracts; see `references/solid-oop-references.md` |
-| Constructor injection | `public MyService(Dep dep) { this.dep = dep; }` |
-| Validate API input | `@Valid @RequestBody MyRequest req` on every mutating endpoint |
-| Type-safe config | `@ConfigurationProperties(prefix = "app")` bound to a record/class |
-| Appropriate stereotype | `@Service` for business logic, `@Repository` for data, `@RestController` for HTTP |
-| Transaction scope | `@Transactional` on multi-step writes; `@Transactional(readOnly = true)` on reads |
-| Hide internals | Catch domain exceptions in `@RestControllerAdvice`; return problem details, not stack traces |
-| Externalize secrets | Use environment variables or Spring Cloud Config — never `application.properties` |
-
-### MUST NOT DO
-- Violate SOLID or OOP principles in generated code (criticality HIGH), for example:
-    - Create god classes that mix business rules, persistence, and delivery (SRP)
-    - Branch on a type or method string where a new implementation behind an interface would do (OCP)
-    - Override a method to throw `UnsupportedOperationException` or weaken the base contract (LSP)
-    - Expose fat interfaces that force clients to depend on methods they do not use (ISP)
-    - Instantiate concrete collaborators with `new` inside services instead of injecting abstractions (DIP)
-- Use field injection (`@Autowired` on fields)
-- Skip input validation on API endpoints
-- Use `@Component` when `@Service`/`@Repository`/`@Controller` applies
-- Mix blocking and reactive code (e.g., calling `.block()` inside a WebFlux chain)
-- Store secrets or credentials in `application.properties`/`application.yml`
-- Hardcode URLs, credentials, or environment-specific values
-- Use deprecated Spring Boot 2.x patterns (e.g., `WebSecurityConfigurerAdapter`)
-
-Maintained by [@jeffallan](https://github.com/jeffallan), Principal Consultant at [Synergetic Solutions](https://synergetic.solutions)
-
-[Documentation](https://jeffallan.github.io/claude-skills/skills/backend/spring-boot-engineer/)
+## References
+- Clean Architecture: https://blog.cleancoder.com/uncle-bob/2012/08/13/the-clean-architecture.html
+- SOLID Principles: https://en.wikipedia.org/wiki/SOLID

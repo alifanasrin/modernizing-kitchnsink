@@ -54,7 +54,7 @@ public class MemberRoleServiceImpl implements MemberRoleService {
         }
         Member member = members.findByEmail(EmailNormalizer.normalize(email)).orElseThrow(() -> {
             log.warn("assign roles refused: no such member");
-            return new NotFoundException("Member not found");
+            return NotFoundException.member();
         });
         // replace: the roles outside the list go first, then the listed ones are added (the ones held already stay)
         memberRolesRepository.deleteByMemberIdAndRoleIdNotIn(member.getId(), found.stream().map(Role::getId).toList());

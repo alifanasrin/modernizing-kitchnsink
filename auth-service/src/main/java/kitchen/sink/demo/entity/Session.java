@@ -1,11 +1,10 @@
 package kitchen.sink.demo.entity;
 
-import jakarta.validation.constraints.NotBlank;
-import jakarta.validation.constraints.NotNull;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import org.springframework.data.annotation.Id;
 import org.springframework.data.mongodb.core.mapping.Document;
+import org.springframework.data.mongodb.core.mapping.Field;
 
 import java.time.Instant;
 
@@ -21,19 +20,19 @@ public class Session {
     private String id;
 
     /** The Mongo {@code _id} (hex ObjectId) of the owning member. */
-    @NotBlank
+    @Field
     private String userId;
 
-    @NotBlank
+    @Field
     private String refreshTokenHash;
 
-    @NotNull
+    @Field
     private Instant createdAt;
 
-    @NotNull
+    @Field
     private Instant lastUsedAt;
 
-    @NotNull
+    @Field
     private Instant expiresAt;
 
     private String ipAddress;
@@ -58,5 +57,4 @@ public class Session {
         this.expiresAt = expiresAt;
         this.ipAddress = ipAddress;
     }
-
-    }
+}

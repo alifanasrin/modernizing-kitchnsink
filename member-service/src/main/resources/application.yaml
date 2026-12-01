@@ -6,17 +6,15 @@ spring:
     name: member-service
 
   cloud:
-    # Spring Cloud 2026.0.x is released for Boot 4.2.x and this service is on 4.1.2, so its version check is off
-    # (same as auth-service). Remove this when Boot moves to 4.2.
-    compatibility-verifier:
-      enabled: false
     openfeign:
       client:
         config:
-          auth-service-logout:
+          auth-service:
             # a slow auth-service must not hold the user on the page
             connect-timeout: 2000
             read-timeout: 3000
+            # authorize answers with a 302 that is read (its Location holds the request id), not followed
+            follow-redirects: false
 
   mongodb:
     # this service's own database (not auth-service's): auth-service creates members through POST /members
@@ -29,10 +27,15 @@ spring:
 
 
 app:
+  mongo:
+    transactions:
+      # needs a replica set (production); set MONGO_TRANSACTIONS_ENABLED=false on a standalone local MongoDB
+      enabled: ${MONGO_TRANSACTIONS_ENABLED:true}
   oauth:
     # this service is a public OAuth client of auth-service (authorization code + PKCE); the client must be registered
     # there with exactly this redirect URI and `member-service` is not needed in its aud list for login itself
     client-id: ${OAUTH_CLIENT_ID:5aeaf2312d8a55033ecdefcn}
+    baseUrl: ${BASEURL:http://localhost:8080}
     redirect-uri: ${OAUTH_REDIRECT_URI:http://localhost:8081/oauth/callback}
     authorize-url: ${OAUTH_AUTHORIZE_URL:http://localhost:8080/oauth2/authorize}
     token-url: ${OAUTH_TOKEN_URL:http://localhost:8080/oauth2/token}
@@ -47,16 +50,13 @@ app:
       # tokens with any other `iss` are rejected; must equal auth-service's issuer
       issuer: ${JWT_ISSUER:http://localhost:8080/auth-service}
       # tokens whose `aud` does not contain this value are rejected; the clients' `aud` lists in auth-service must include it
-      audience: ${JWT_AUDIENCE:memeber-service}
+      audience: ${JWT_AUDIENCE:member-service}
 
 management:
   tracing:
     propagation:
       # W3C `traceparent` header: read from incoming requests/records (consume) and added to outgoing calls (produce)
       type: w3c
-    sampling:
-      # 1.0 = trace every request; lower it in busy environments
-      probability: ${TRACING_SAMPLING_PROBABILITY:1.0}
   endpoint:
     health:
       show-details: when-authorized

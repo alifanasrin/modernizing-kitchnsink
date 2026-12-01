@@ -13,6 +13,8 @@ import org.slf4j.LoggerFactory;
 import java.security.Principal;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -32,9 +34,10 @@ public class MemberController {
         this.memberService = memberService;
     }
 
-    /** Returns a page of members sorted by name. */
+    /** Returns a page of members sorted by name. Needs {@code profile:view} with scope any. */
+    @PreAuthorize("hasAuthority('profile:view:any')")
     @GetMapping
-    ResponseEntity<PaginatedResponse<MemberResponse>> members(
+    public ResponseEntity<PaginatedResponse<MemberResponse>> members(
             @RequestParam(name = "pageNo", defaultValue = "1") @Min(1) Integer pageNo,
             @RequestParam(name = "pageSize", defaultValue = "10") @Min(1) @Max(50) Integer pageSize) {
         log.debug("members page requested: pageNo={}, pageSize={}", pageNo, pageSize);
@@ -43,12 +46,13 @@ public class MemberController {
 
     /**
      * Returns the caller's own member: the email is the {@code sub} claim of the access token
-     * ({@link Principal#getName()}), never a request parameter. Needs {@code profile:read:self} (see SecurityConfig).
+     * ({@link Principal#getName()}), never a request parameter. Needs {@code profile:view:self}, which {@code profile:view:any} also grants.
      */
+    @PreAuthorize("hasAuthority('profile:view:self')")
     @GetMapping("/me")
-    ResponseEntity<MemberResponse> me(Principal principal) {
+    public ResponseEntity<MemberResponse> me(@AuthenticationPrincipal(expression = "subject") String email) {
         log.debug("own member requested");
-        return ResponseEntity.ok(memberService.findByEmail(principal.getName()));
+        return ResponseEntity.ok(memberService.findByEmail(email));
     }
 
     /**

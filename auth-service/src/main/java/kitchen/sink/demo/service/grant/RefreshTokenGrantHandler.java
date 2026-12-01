@@ -10,17 +10,14 @@ import kitchen.sink.demo.exception.AuthenticationFailedException;
 import kitchen.sink.demo.exception.InvalidGrantException;
 import kitchen.sink.demo.repository.MemberRepository;
 import kitchen.sink.demo.repository.OAuthClientRepository;
-import kitchen.sink.demo.security.AccessResolver;
-import kitchen.sink.demo.security.AccessTokenIssuer;
 import kitchen.sink.demo.service.SessionService;
+import kitchen.sink.demo.service.SessionTokenIssuer;
 import kitchen.sink.demo.util.TokenHasher;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.time.Clock;
-import java.time.Instant;
 
 /**
  * {@code refresh_token}: swaps a refresh token for new tokens. It checks the client and the account, has
@@ -37,19 +34,14 @@ public class RefreshTokenGrantHandler implements GrantHandler {
     private final SessionService sessionService;
     private final MemberRepository memberRepository;
     private final OAuthClientRepository clients;
-    private final AccessTokenIssuer accessTokens;
-    private final AccessResolver accessResolver;
-    private final Clock clock;
+    private final SessionTokenIssuer tokenIssuer;
 
     public RefreshTokenGrantHandler(SessionService sessionService, MemberRepository memberRepository,
-                                    OAuthClientRepository clients, AccessTokenIssuer accessTokens, AccessResolver accessResolver,
-                                    Clock clock) {
+                                    OAuthClientRepository clients, SessionTokenIssuer tokenIssuer) {
         this.sessionService = sessionService;
         this.memberRepository = memberRepository;
         this.clients = clients;
-        this.accessTokens = accessTokens;
-        this.accessResolver = accessResolver;
-        this.clock = clock;
+        this.tokenIssuer = tokenIssuer;
     }
 
     @Override
@@ -88,21 +80,8 @@ public class RefreshTokenGrantHandler implements GrantHandler {
                     return new AuthenticationFailedException(Constant.BAD_GRANT);
                 });
         log.info("refresh token rotated for session {}", session.getId());
-        return issueTokens(owner, session, client, newSecret);
-    }
-
-
-
-    /** Creates the access token (aud: the client's aud list, azp: its client id) and the new refresh token of the session. */
-    private TokenResponse issueTokens(Member owner, Session session, OAuthClient client, String refreshSecret) {
-        Instant now = clock.instant();
         // refreshing does not extend the session, so the access token is capped at the session's own expiry
-        String accessToken = accessTokens.issueAccessToken(owner.getEmail(), session.getId(), client.getAud(),
-                client.getClientId(), session.getIpAddress(), now, session.getExpiresAt(),
-                accessResolver.resolve(owner));
-        return new TokenResponse(accessToken, "Bearer",
-                accessTokens.accessTokenTtlSeconds(now, session.getExpiresAt()), refreshSecret, session.getId());
+        return tokenIssuer.issue(owner, client, session.getId(), newSecret, session.getIpAddress(), session.getExpiresAt());
     }
-
 
 }

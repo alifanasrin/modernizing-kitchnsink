@@ -30,4 +30,7 @@ public interface SessionService {
 
     /** Deletes the session with this id (logout); does nothing if it is already gone. */
     void revoke(String sessionId);
+
+    /** Deletes every session of this member (for example when the account is deactivated); does nothing if there are none. */
+    void revokeAll(String userId);
 }

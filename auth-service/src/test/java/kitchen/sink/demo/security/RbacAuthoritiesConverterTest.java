@@ -23,26 +23,48 @@ class RbacAuthoritiesConverterTest {
         return converter.convert(jwt(claims)).stream().map(GrantedAuthority::getAuthority).toList();
     }
 
+    private static Map<String, Object> grant(String role, List<String> pgs, String scope) {
+        return Map.of("role", role, "pgs", pgs, "scope", scope);
+    }
+
     @Test
     @Tag("critical")
     void anyScope_grantsTheAnyAndTheSelfAuthority() {
-        assertThat(authorities(Map.of("roles", List.of("ADMIN"), "pg", List.of("pv"), "scope", "any")))
+        assertThat(authorities(Map.of("roles", List.of(grant("ADMIN", List.of("profile:view"), "any")))))
                 .containsExactlyInAnyOrder("ROLE_ADMIN", "profile:view:any", "profile:view:self");
     }
 
     @Test
     @Tag("critical")
     void selfScope_grantsOnlyTheSelfAuthority() {
-        assertThat(authorities(Map.of("roles", List.of("USER"), "pg", List.of("pr", "pu"), "scope", "self")))
+        assertThat(authorities(Map.of("roles", List.of(grant("USER", List.of("profile:read", "profile:update"), "self")))))
                 .containsExactlyInAnyOrder("ROLE_USER", "profile:read:self", "profile:update:self");
     }
 
     @Test
     @Tag("critical")
-    void unknownShortcodeOrScope_grantsNothing() {
-        assertThat(authorities(Map.of("pg", List.of("zz"), "scope", "any"))).isEmpty();
-        assertThat(authorities(Map.of("pg", List.of("pv"), "scope", "root"))).isEmpty();
-        assertThat(authorities(Map.of("pg", List.of("pv")))).isEmpty();
+    void permissionNamesMayContainColonsAndDots() {
+        assertThat(authorities(Map.of("roles", List.of(grant("OPS", List.of("a:b.c"), "any")))))
+                .containsExactlyInAnyOrder("ROLE_OPS", "a:b.c:any", "a:b.c:self");
+    }
+
+    @Test
+    @Tag("critical")
+    void unknownScopeOrMalformedEntry_grantsNoPermission() {
+        assertThat(authorities(Map.of("roles", List.of(grant("X", List.of("profile:view"), "root")))))
+                .containsExactly("ROLE_X");
+        assertThat(authorities(Map.of("roles", List.of("ADMIN", Map.of("pgs", List.of("profile:view"), "scope", "any")))))
+                .isEmpty();
+        assertThat(authorities(Map.of("roles", "ADMIN"))).isEmpty();
+    }
+
+    @Test
+    @Tag("critical")
+    void eachRoleKeepsItsOwnScope() {
+        assertThat(authorities(Map.of("roles", List.of(
+                grant("ADMIN", List.of("profile:view"), "any"), grant("USER", List.of("profile:update"), "self")))))
+                .containsExactlyInAnyOrder("ROLE_ADMIN", "ROLE_USER", "profile:view:any", "profile:view:self",
+                        "profile:update:self");
     }
 
     @Test

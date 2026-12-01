@@ -40,28 +40,38 @@ class RbacAccessResolverTest {
 
     @Test
     @Tag("critical")
-    void resolve_returnsRolesShortcodesAndScope() {
+    void resolve_returnsEachRoleWithItsPermissionShortcodesAndScope() {
         when(memberRoles.findByMemberId("m1")).thenReturn(List.of(mapping("r-user")));
         when(roles.findAllById(List.of("r-user"))).thenReturn(List.of(role("r-user", "USER", Scope.SELF, "pu", "pr")));
 
         Access access = resolver.resolve(member());
 
-        assertThat(access.roles()).containsExactly("USER");
-        assertThat(access.permissionGroups()).containsExactly("pr", "pu");
-        assertThat(access.scope()).isEqualTo(Scope.SELF);
+        assertThat(access.roles()).containsExactly(
+                new Access.RoleGrant("USER", List.of("pu", "pr"), "self"));
     }
 
     @Test
     @Tag("critical")
-    void resolve_takesTheWidestScope_whenRolesDiffer() {
+    void resolve_keepsEachRolesOwnScope_andSortsByRoleName() {
         when(memberRoles.findByMemberId("m1")).thenReturn(List.of(mapping("r-user"), mapping("r-admin")));
         when(roles.findAllById(List.of("r-user", "r-admin"))).thenReturn(List.of(
-                role("r-user", "USER", Scope.SELF, "pr", "pv"), role("r-admin", "ADMIN", Scope.ANY, "pv")));
+                role("r-user", "USER", Scope.SELF, "pr", "pv"), role("r-admin", "ADMIN", Scope.ANY, "pv", "pu")));
 
         Access access = resolver.resolve(member());
 
-        assertThat(access.scope()).isEqualTo(Scope.ANY);
-        assertThat(access.permissionGroups()).containsExactly("pr", "pv"); // distinct and sorted
+        // a narrow role is never widened by another role: each keeps its own scope
+        assertThat(access.roles()).containsExactly(
+                new Access.RoleGrant("ADMIN", List.of("pv", "pu"), "any"),
+                new Access.RoleGrant("USER", List.of("pr", "pv"), "self"));
+    }
+
+    @Test
+    void resolve_passesTheStoredShortcodesThroughUnchanged_evenAnUnknownOne() {
+        when(memberRoles.findByMemberId("m1")).thenReturn(List.of(mapping("r-user")));
+        when(roles.findAllById(List.of("r-user"))).thenReturn(List.of(role("r-user", "USER", Scope.SELF, "zz", "pr")));
+
+        assertThat(resolver.resolve(member()).roles()).containsExactly(
+                new Access.RoleGrant("USER", List.of("zz", "pr"), "self"));
     }
 
     @Test
@@ -82,6 +92,5 @@ class RbacAccessResolverTest {
         Access access = resolver.resolve(member());
 
         assertThat(access.roles()).isEmpty();
-        assertThat(access.permissionGroups()).isEmpty();
     }
 }

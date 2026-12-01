@@ -3,6 +3,7 @@ package kitchen.sink.demo.repository;
 import kitchen.sink.demo.entity.Session;
 
 import java.time.Instant;
+import java.util.Optional;
 
 /** Single-document atomic operations; these must not be read-then-write. */
 public interface SessionRepositoryCustom {
@@ -12,5 +13,5 @@ public interface SessionRepositoryCustom {
      * client (a null client only matches sessions that have none), replaces it with {@code newHash} and returns the
      * session; null if nothing matches.
      */
-    Session rotateRefreshToken(String clientId, String expectedHash, String newHash, Instant now);
+    Optional<Session> rotateRefreshToken(String clientId, String expectedHash, String newHash, Instant now);
 }

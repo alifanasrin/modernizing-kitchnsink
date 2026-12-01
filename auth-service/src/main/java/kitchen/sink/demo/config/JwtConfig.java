@@ -35,7 +35,7 @@ public class JwtConfig {
     }
 
     /** Creates the JWT decoder that verifies signature, expiry and issuer with the public key. */
-    @Bean  //todo::hey check this
+    @Bean
     JwtDecoder jwtDecoder(JwtKeys keys, JwtProperties properties) {
         NimbusJwtDecoder decoder = NimbusJwtDecoder.withPublicKey(keys.publicKey())
                 .signatureAlgorithm(SignatureAlgorithm.RS256)

@@ -16,6 +16,7 @@ import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 import org.springframework.web.method.annotation.HandlerMethodValidationException;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
@@ -138,6 +139,12 @@ public class GlobalExceptionHandler {
         log.error("bad request: {}", ex.getMessage());
         return ResponseEntity.badRequest()
                 .body(new ErrorResponse(400, "Malformed request", LocalDateTime.now()));
+    }
+
+    /** A refusal by method security goes back to the security filter chain, which writes the 403 (RestAuthenticationHandlers). */
+    @ExceptionHandler(AccessDeniedException.class)
+    public void accessDenied(AccessDeniedException e) {
+        throw e;
     }
 
     /** Returns 500 with a generic message for any unhandled error. */

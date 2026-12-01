@@ -45,8 +45,9 @@ class RefreshTokenGrantHandlerTest {
 
     @BeforeEach
     void setUp() {
-        handler = new RefreshTokenGrantHandler(sessions, members, clients, accessTokens, accessResolver,
-                Clock.fixed(NOW, ZoneOffset.UTC));
+        handler = new RefreshTokenGrantHandler(sessions, members, clients,
+                new kitchen.sink.demo.service.impl.SessionTokenIssuerImpl(accessTokens, accessResolver,
+                        Clock.fixed(NOW, ZoneOffset.UTC)));
     }
 
     private static TokenRequest request(String refreshToken) {

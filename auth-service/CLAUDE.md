@@ -1,102 +1,268 @@
 # CLAUDE.md
 
-This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+Guidance for Claude Code (claude.ai/code) when working in `auth-service`. Setup and how to run it are in `README.md`.
 
 ## Overview
 
-`auth-service`: Spring Boot 4.1.2 / Java 21 REST service for member registration, backed by MongoDB (`membership` database). Base package: `kitchen.sink.demo`. The service was renamed from `demo` to `auth-service` (Maven artifact, `spring.application.name`, jar name and docs); the Java package and the checkout directory keep the old `demo` name. Build tool is Maven (use the `./mvnw` wrapper).
+`auth-service` is the authorization server and identity store of the platform. Spring Boot 4.1.2, Java 21, Maven
+(`./mvnw`), MongoDB (database `auth-db`). Base package `kitchen.sink.demo` (the checkout directory and package keep the
+old `demo` name), port 8080. It:
+
+- registers members (password, hosted register page) and creates the same member in `../member-service`;
+- is the OAuth 2.1 authorization server for registered public clients (authorization code + PKCE, hosted login page,
+  refresh tokens) and signs RS256 access tokens;
+- holds the roles, permission groups and member-to-role mapping that go into the tokens;
+- deactivates accounts and revokes sessions.
+
+`../member-service` verifies the tokens with the public key and serves the member data. Nothing else reads this
+service's tokens.
 
 ## Commands
 
 ```bash
-./mvnw spring-boot:run                      # run the app (needs MongoDB at mongodb://localhost:27017)
-./mvnw clean package                        # build the jar into target/
-./mvnw test                                 # run all tests
-./mvnw test -Dtest=DemoApplicationTests     # run one test class
-./mvnw test -Dtest=ClassName#methodName     # run one test method
+./mvnw spring-boot:run                       # run on http://localhost:8080 (MongoDB, JWT_PRIVATE_KEY and JWT_PUBLIC_KEY needed)
+./mvnw clean package                         # build the jar into target/
+./mvnw test                                  # all tests except the ones tagged "integration"
+./mvnw test -DexcludedTestGroups=none        # also the integration tests (need MongoDB at localhost:27017)
+./mvnw test -Dtest=ClassName#methodName      # one test
 ```
 
-No linter or formatter is configured. Tests live in `src/test/java` and mirror the main packages: `@WebMvcTest` controller tests (with `GlobalExceptionHandler` in the `@ContextConfiguration`) and Mockito unit tests for `RegistrationServiceImpl`. `AuthApplicationTests` and `TracePropagationTest` are `@SpringBootTest`s that need no MongoDB or Valkey (`mongock.enabled=false`, `ProxyManager` mocked with `@MockitoBean`), so they run in CI. `MongoAuthorizationGrantStoreTest`, `SessionRepositoryTest` and `MigrationsTest` need a real MongoDB (atomic updates, validators, indexes), so they are tagged `integration` and skipped by default; run them with `./mvnw test -DexcludedTestGroups=none` against a MongoDB at localhost:27017.
-
-JaCoCo is wired into the build and its report is generated in the `test` phase (`target/site/jacoco`), excluding `AuthApplication` and `*MapperImpl`. Surefire's `argLine` is set to `@{argLine} -javaagent:${org.mockito:mockito-core:jar} -Xshare:off` so JaCoCo and the Mockito agent work together, so keep it when editing the build.
+Add `-Djacoco.skip=true` if the JDK is newer than the bundled JaCoCo. Surefire's `argLine` loads the Mockito agent with
+JaCoCo (`@{argLine} -javaagent:... -Xshare:off`) and the compiler's `annotationProcessorPaths` order (Lombok,
+`lombok-mapstruct-binding`, MapStruct) is required; keep both when editing `pom.xml`. No linter or formatter is set up.
 
 ## Architecture
 
-Layered structure: `controller` → `service` (interface in `service/`, implementation in `service/impl/`) → `repository` (Spring Data `MongoRepository`) → `entity`. Controllers are package-private methods on `@RestController` classes and use constructor injection.
+`controller` → `service` (interface in `service/`, implementation in `service/impl/`) → `repository` (Spring Data
+`MongoRepository`, with `*Custom` interfaces and `repository/impl` for atomic `MongoTemplate` operations) → `entity`.
+Other packages: `client` (Feign client for member-service), `config`, `constant`, `dto/request`, `dto/response`
+(records), `enumeration`, `exception`, `mapper`, `security`, `util`. Constructor injection everywhere.
 
-Endpoints:
-- `POST /member/register` (`MemberController` → `MemberService`, public, no token; the hosted page calls it) takes a `@Valid` `RegistrationRequest` (first and last name each max 25 and no digits, valid email, 10-12 digit phone) and returns 200 with a `RegistrationResponse`, or 409/500/503 if the member could not be created (see below).
-- **Member sync to member-service (REST, OpenFeign):** `MemberService.registerUser` (`MemberServiceImpl`) saves the member, calls member-service's `POST /members` through the OpenFeign client `client/MemberServiceClient` (`@FeignClient`, `@EnableFeignClients` on `AuthApplication`; base URL `app.member-service.url` / `MEMBER_SERVICE_URL`, default `http://localhost:8081`; connect 2 s / read 3 s under `spring.cloud.openfeign.client.config.member-service`) with `CreateMemberRequest` (`email`, `phoneNo`, `firstName`, `lastName`; **never the password or its hash**). The call is synchronous, inside the registration transaction. **If it fails the registration is rolled back**: nothing catches the `FeignException`, so it leaves `registerUser` and rolls the `@Transactional` back (there is no explicit delete any more, so on a standalone MongoDB, where `@Transactional` is ignored, the saved member stays and the email is then a 409 on retry). `GlobalExceptionHandler.handleFeign` answers it in the usual `ErrorResponse` body: member-service 503 or no answer (connection refused, timeout) -> 503 `Registration is temporarily unavailable, please try again later`; member-service 409 -> 409 `Member Already Exist`; anything else (500 and so on) -> 500 `Something went wrong, please try again later`. The cause is only logged, never shown. Known gap: there is no retry, and if the later commit fails after a successful call, member-service keeps a member auth-service does not have. There is no in-process event any more. Spring Cloud `2026.0.0` (`spring-cloud.version` in the pom) targets Boot 4.2.x and this service is on 4.1.2, so `spring.cloud.compatibility-verifier.enabled=false` is set; remove it when Boot moves to 4.2. member-service's endpoint is open for now (no token is sent); **future scope: this call must carry a service-client token** (client-credentials grant, for example through a Feign `RequestInterceptor`) so nobody can create a member without registering (see the future-scope note on `MemberController#createMember` in `../member-service`). Members registered before this feature are not backfilled; keep `CreateMemberRequest` in sync with member-service's. Kafka is no longer used.
-- The member read APIs (`GET /members`, `GET /members/{email}`) were removed from this service; `../member-service` serves them (it keeps its own `member` collection, filled by the call above) and trusts this service's access tokens (see its `CLAUDE.md`).
+Responsibilities are split by interface:
 
-### Authentication (passwords, sessions, tokens)
+- `AuthService` proves identity (password) and logs out; `AuthorizationCodeService` runs the authorize step and issues
+  codes; `TokenExchangeService` hands a token request to the `GrantHandler` of its grant type.
+- `SessionService` only changes sessions (start, rotate the refresh token hash, revoke); it never creates or checks
+  tokens.
+- `SessionTokenIssuer` builds a `TokenResponse` for a session; `AccessTokenIssuer` is the token contract (`JwtService`
+  is the RS256 implementation); `AccessResolver` (`RbacAccessResolver`) reads the member's roles for the token.
+- Configuration: `SecurityConfig` (filter chain), `JwtConfig` (keys, encoder, decoder), `PasswordEncoderConfig`,
+  `AuthenticationConfig`, `MongoConfig`.
 
-- **Hosted pages:** `PageController` serves `GET /login` and `GET /register` (Thymeleaf templates `templates/login.html` and `register.html`; static `static/pages/register.js` and `auth.css`, no inline scripts: `SecurityConfig` sends a CSP with `script-src 'self'` and no `form-action`, because the login 302 goes to the client's redirect URI). The login form is a plain browser POST to `POST /login` (form-encoded `email`, `password`, `request_id`), not a `fetch`, so the browser can follow the 302 with the code; a failure is a 303 back to `/login?request_id=...&error=invalid|invalid_input|expired`. The register page calls `POST /member/register` with `fetch`. `app.oauth.login-url` now defaults to this service's `/login` (override with `OAUTH_LOGIN_URL` to keep the Next.js front end).
+Controller methods are package-private, except those with `@PreAuthorize`, which must be `public` for method security
+to apply. Entities carry small behaviour (`Member.canLogIn`, `Role.create`, `AuthorizationGrant.provenBy`,
+`OAuthClient.allows`).
 
-Responsibilities are split by interface (SOLID): `AuthService` proves identity (the password), `SessionService` only changes sessions (start, rotate the refresh token hash, revoke) and never creates or checks tokens, the grant handlers create their own tokens (`AuthorizationCodeGrantHandler` for the code exchange, `RefreshTokenGrantHandler` for a refresh) and `AccessTokenIssuer` is the token contract (`JwtService` is the RS256 implementation). Services depend on these interfaces, never on the concrete classes. Configuration is split the same way: `SecurityConfig` (filter chain), `JwtConfig` (keys, encoder, decoder) and `PasswordEncoderConfig`.
+## Endpoints
 
-- `SecurityConfig` is a stateless bearer-JWT filter chain (no HTTP session, CSRF off). Public: `POST /member/register`, `GET /oauth2/authorize`, `GET /login`, `GET /register`, `POST /login`, `POST /oauth2/token`, `/actuator/health`, Swagger/`/openapi.yaml`. Everything else needs `Authorization: Bearer <jwt>`; 401/403 are written as `ErrorResponse` JSON by `security/RestAuthenticationHandlers`.
-- Registration requires a `password` following the NIST SP 800-63B / OWASP guidelines: `security/PasswordPolicy` enforces 15-64 characters (fixed constants in `PasswordPolicy`, not configuration, counted in code points), the registration and login DTOs check the same 15 <= size <= 64 in UTF-16 units (so an emoji counts twice there); all characters allowed, no trimming/truncating, no Unicode normalization (the same visible password typed in two encodings is two passwords), no composition rules. Hashing is SHA-256, Base64, then BCrypt (`Sha256BcryptPasswordEncoder`, so nothing past BCrypt's 72 bytes is dropped); the stored value is a bare `$2a$...` hash with no algorithm label and no delegating encoder. Hashes are not migrated between schemes: on a change or a move to a new portal, users reset their password. Hashes stored by the earlier `{sha256-bcrypt}`-prefixed or plain-BCrypt scheme no longer verify. Login bodies outside 15-64 characters are a 400 (so members whose password predates the 15 minimum cannot log in until it is reset); a password over 64 code points but within the DTO bound (only possible with characters outside the basic plane) gets the normal 401 after a dummy comparison. Only `Member.passwordHash` (`password_hash`) is stored. Members created before passwords existed have none and cannot log in. `RegistrationRequest`, `LoginRequest` and `TokenResponse` redact secrets in `toString()`; keep that.
-- **OAuth 2.1 authorization code + PKCE (the only way to get tokens):** this service is the authorization server for registered **public** clients (`OAuthClient`, collection `oauth_client`: `clientId`, `name`, `aud` (list of audiences for its tokens), exact-match `redirectUris`, `active`; no secret, no admin API yet, so insert documents by hand). the flow follows RFC 6749 section 4.1 + RFC 7636 (OAuth 2.1): the client sends the browser to `GET /oauth2/authorize` (public; `response_type=code`, `client_id`, `redirect_uri`, `code_challenge` (43-char base64url), `code_challenge_method=S256` only, no `plain`; optional `state` (printable ASCII, max 512; stored on the grant and echoed unchanged in every redirect to the client, success and error, together with `iss` = `app.security.jwt.issuer` per RFC 9207; both built by `service/impl/ClientRedirects`; the login-page redirect never carries them)). `AuthorizationCodeService.authorize` stores an `AuthorizationGrant` (collection `oauth_authorization`) under a random `requestId` and answers 302 to `app.oauth.login-url` (`OAUTH_LOGIN_URL`, the front-end login page) + `?request_id=`. An unknown client or a redirect URI that is not an exact match answers 400 and is never redirected to; a bad `response_type`/`code_challenge`/method is a 302 to the redirect URI with `error`. The login page posts the form to `POST /login` with only `email`, `password` and `request_id` (an unknown/expired request is refused before the member is looked up, as a 303 back to the login page with `error=expired`); there is no second factor: once the password is accepted, `complete(requestId, userId)` turns the open grant (the member is set on it only now) into a one-time authorization code (60 s; only its SHA-256 is stored; `requestId` is unset) and `POST /login` answers **302** with `Location` = the registered redirect URI + `?code=` (+ `state`, `iss`), no body (the service still builds an `AuthorizationCodeResponse(redirectTo, expiresIn)` internally); so the login page must submit login as a browser navigation, a cross-origin fetch cannot follow that redirect. A request that is unknown, expired or already issued is a 400 `InvalidAuthorizationRequestException`. `POST /oauth2/token` (public, JSON body `TokenRequest` with camelCase fields, always `grantType` + `clientId`; not the form-encoded body of RFC 6749, a deliberate deviation so every endpoint takes JSON) is a strategy + factory: `TokenExchangeServiceImpl` asks `service/grant/GrantHandlerFactory` (built from every `GrantHandler` bean, keyed by `grantType()`; duplicates fail at startup, an unknown type is a 400) for the handler and delegates. **A new grant type is a new `GrantHandler` `@Service`, nothing else changes.** Each handler checks its own parameters (missing ones: 400 `InvalidGrantException`). `AuthorizationCodeGrantHandler` (`authorization_code`: `code`, `codeVerifier`; no `redirectUri`, the code is bound to the one stored on the grant) marks the code `USED` atomically first (`consumeCode`; the grant keeps `status` REQUESTED, CODE_ISSUED, USED and, after the exchange, the `sessionId` (a record only: a replay of a used code is just a 400 and revokes nothing), until the 60 s TTL removes the document), then checks the client and `Pkce.matches` (the redirect URI is re-checked only against the client's registered list), then creates the tokens itself (private `issueTokens`: it picks the session id, creates the access JWT and the refresh secret) and only then calls `SessionService.start(sessionId, userId, clientId, refreshTokenHash, ip)`, which just saves the session (the hash of the refresh secret, never the tokens); its `handle` is `@Transactional(noRollbackFor = InvalidGrantException.class)` a rollback would restore the burnt code and allow verifier guessing. `RefreshTokenGrantHandler` (`refresh_token`: `refreshToken`) does the whole refresh itself in `handle` (active registered client, rate limit, `SessionService.rotateRefreshToken` for the rotation and replay revocation, then it creates the new tokens); a refused token becomes `InvalidGrantException` (400). The refresh token is bound to the client that got it (`Session.clientId`, set by `SessionService.start`; `rotateRefreshToken` matches it atomically, so a refresh by another client is refused and, like a replay, revokes the session). Every refusal is the same 400 per message. Token JSON keeps the existing camelCase `TokenResponse`. The `refresh_token` grant on `/oauth2/token` is the only refresh endpoint (there is no `/auth/refresh`). There are no scopes. Migrations `V009` and `V010` create the indexes (unique `clientId`, unique sparse `requestId`/`codeHash`, TTL on `expiresAt`; `V011` dropped the grant's `challengeId` index). MFA (email code after the password) was removed: `V012` dropped the `mfa.challengeId` index and unset `member.mfa`; Kafka notifications, the later member-registered Kafka event (now a REST call, see above) and email verification were removed too (`V013` unset `verified`, `email_verification_hash` and `email_verification_expires_at`; members can log in right after registering); `V007`/`V008` are kept because applied change units are never edited.
-- A `Session` is created by the token exchange (collection `session`, TTL index on `expiresAt`) and the exchange returns an RS256 access JWT (15 min; `aud`=the `aud` list of the `oauth_client` the session was issued to (read when the token is issued, nothing hardcoded; `azp`=that client's `clientId`; `name` is only a display name; migration `V016` backfilled `aud=[name]` on clients that had none; **no token is ever issued without a session id and a registered client**: `AuthorizationCodeGrantHandler` refuses an unknown client before issuing (a client without an `aud` still gets tokens, but the decoder rejects them), `SessionServiceImpl.start` refuses a blank session id or client, and `refresh` refuses an unknown or missing client before rotating the refresh token, so a session from before the client binding must log in again; the decoder rejects any token whose `aud` does not contain `app.security.jwt.audience` (`JWT_AUDIENCE`, default `auth-service`), so every client's `aud` list must include it); `sub`=the member's email (sessions and grants are keyed by `userId`, the member's Mongo `_id`; refresh and the code exchange load the member by it), `sid`=session id, `ip`=the client IP address the session was started from (a claim only: requests are not compared against it; refresh reuses the IP stored on the session); the user agent is not stored or sent anywhere; checked statelessly, so a logged-out session's access token lives until it expires; the token's lifetime is capped at the session's `expiresAt`, see `AccessTokenIssuer`) plus an opaque refresh token (7 days): a random 256-bit secret that names nothing (no session id inside), so the session is found by the SHA-256 of the token (`Session.refreshTokenHash`, unique index `uk_session_refresh_token_hash`; only the hash is stored; `V015`; the rotation replaces the hash and keeps no previous one, and `V015` also created `idx_session_previous_refresh_token_hash`, now unused and left in place because applied change units are never edited). Refresh tokens issued in the old `<sessionId>.<secret>` format no longer work, those users log in again.
-- A refresh (`refresh_token` grant) is run by `RefreshTokenGrantHandler.handle`, which has `SessionService.rotateRefreshToken` rotate the secret atomically (`SessionRepositoryImpl.rotateRefreshToken`, a single `findAndModify`) and then creates the tokens. The presented token is looked up by its hash as the session's current one and the issuing client; a match gets the new hash, anything else (unknown, already replaced, another client's) is a 400 `InvalidGrantException` with no session revoked. `POST /auth/logout` takes the access token from the `Authorization: Bearer` header; `AuthService.logout` decodes it and `SessionService.revoke` deletes only that token's session (the caller's own). Sessions have no `revokedAt`: rotation does not check `expiresAt` or revocation, because the TTL index (`expiresAt`, kept for the TTL and the token cap) and the delete at logout remove those sessions (the TTL monitor can lag about a minute). There is no replay detection: a replaced token is just a 400.
-- Config is `app.security.jwt.*` (`JwtProperties`). Access tokens are signed RS256 with the PEM pair whose **contents** are in the environment variables `JWT_PRIVATE_KEY` / `JWT_PUBLIC_KEY` (no defaults, not file paths; a literal `\n` stands for a line break); `config/JwtKeys` parses them (PKCS#8 private, X.509 public, >= 2048 bits, must match) and the app will not start without a valid pair. Tests get a throwaway pair from `src/test/resources/jwt-test.properties` via `@TestPropertySource(locations = "classpath:jwt-test.properties")` (the PEM files in `src/test/resources/test-keys` are the same keys). `@WebMvcTest` controller tests use `@AutoConfigureMockMvc(addFilters = false)`; `SecurityConfigTest` exercises the real filter chain against the test-only `ProtectedProbeController` (`/probe`), since this service has no other protected GET endpoint. The access tokens it issues are also verified by `../member-service`, so every client's `aud` list must include that service's audience (default `member-service`) as well as this one.
-- `RateLimitFilter` is ordered before Spring Security (-101) so login guessing is throttled per IP. Limits are fixed constants in `RateLimitConfig`, not configuration (bucket4j in Valkey, 60 s window): 40/IP for everything except `GET /oauth2/authorize`, which has its own bucket of 60/IP (constant `RateLimitConfig.AUTHORIZE_MAX_REQUESTS`; a second filter at -102, the global one skips that path). There is no per-client or per-session limit on `POST /oauth2/token`, only the per-IP ones. The filters answer 429 over the limit and 503 if Valkey is down (fail closed).
-- **Password check:** `AuthServiceImpl.login` authenticates through Spring Security: an `AuthenticationManager` (`config/AuthenticationConfig`: `ProviderManager` + `DaoAuthenticationProvider` with `MemberUserDetailsService` and the project's `Sha256BcryptPasswordEncoder`). `MemberUserDetailsService` loads the member by normalized email and returns a `MemberPrincipal` (wraps the `Member`; the account checks keep their default of true). A member without a password is treated as unknown. Every failure (unknown email, wrong/over-long password, no password) is the same 401 `Invalid email or password`; an over-long password is refused before hashing, and for an unknown email the provider compares against a dummy hash, so timing does not reveal whether an email is registered.
+| Endpoint | Access | Behaviour |
+|---|---|---|
+| `POST /member/register` | public | `RegistrationRequest` → 200 `RegistrationResponse`; 400, 409, 500 or 503 on failure |
+| `POST /member/deactivate/{email}` | `account:deactivate:self` | 204, see Deactivation |
+| `GET /login`, `GET /register` | public | Hosted pages (Thymeleaf `templates/login.html`, `register.html`) |
+| `POST /login` | public, form-encoded | `email`, `password`, `request_id`; 302 to the client with the code, or 303 back to `/login` |
+| `GET /oauth2/authorize` | public | Starts the flow; 302 to the login page |
+| `POST /oauth2/token` | public, JSON | `authorization_code` and `refresh_token` grants |
+| `POST /auth/logout` | bearer token | 204; revokes the token's session |
+| `POST /roles`, `GET /roles`, `DELETE /roles/{roleName}` | `role:update:any`, `role:view:any`, `role:delete:any` | Role management |
+| `PUT /roles/{roleName}/permission-codes` | `role:update:any` | Replaces a role's permission groups |
+| `POST /members/{email}/roles/assign` | `role:update:any` | Replaces a member's roles |
+| `/actuator/health`, `/openapi.yaml`, Swagger UI | public | |
 
-### RBAC (roles, permission groups, scopes)
+`SecurityConfig` is stateless (no HTTP session, CSRF off), `@EnableMethodSecurity`. Public paths are listed in its
+`PUBLIC_GET`, `PUBLIC_POST` and `PUBLIC_ANY_METHOD` arrays; everything else needs `Authorization: Bearer <jwt>`. **The
+permission rules are `@PreAuthorize("hasAuthority('<permission>:<scope>')")` on the controller methods; a new endpoint
+without the annotation is open to any logged-in user.** The bearer resolver ignores the `Authorization` header on public
+paths, so an expired token sent to `/login` or `/oauth2/token` does not turn into a 401. 401 and 403 are written as
+`ErrorResponse` JSON by `security/RestAuthenticationHandlers`; `GlobalExceptionHandler` rethrows `AccessDeniedException`
+so the 403 still comes from there. The hosted pages carry a CSP of `default-src 'self'; script-src 'self'; style-src
+'self'; frame-ancestors 'none'; base-uri 'none'` with no `form-action`, because the login form's 302 goes to the client's
+redirect URI. That is why the pages use `static/pages/register.js` and `auth.css` and no inline scripts.
 
-- Collections: `permissions` (`name` the full permission, `shortcode`, `description`, `createdAt`, `updatedAt`; unique `name` and `shortcode`), and `role` (`name`, one `scope` of `SELF` or `ANY`, `permissionCodes` = the shortcodes of its permission groups (for example `["pv", "pr"]`), timestamps). A role holds its permission groups itself, as shortcodes, so the token's `pg` claim is built from the roles without reading `permissions`; there is no `role_permission` collection any more (`V020` copied the rows of an old one into `role.permissionIds` and `V021` turned those ids into shortcodes in `role.permissionGroups`, the field's name before it was renamed to `permissionCodes`, which the migrations do not know about; drop the old collection by hand). The member-to-role mapping is the collection `member_role` (`memberId`, `roleId`, `createdAt`; both ids are the `_id` ObjectIds, stored as ObjectId; no index; `MemberRole`). `Member` has no roles field. Migration `V017` creates only the `permissions` indexes and seeds the seven permission groups (`profile:read` pr, `profile:update` pu, `profile:view` pv, `account:deactivate` ad, `role:view` rv, `role:update` ru, `role:delete` rd; defined once in `security/PermissionDefinition`). It creates no roles and no `role` index: insert `role` documents by hand (a unique role `name` is not enforced). Registration gives new members the `USER` role (`Constant.DEFAULT_ROLE`) by calling `MemberRoleService.assign(email, List.of(DEFAULT_ROLE))` after the member-service call succeeds (the `DefaultRoleAssigner` interface still exists but nothing implements or uses it); with no `USER` role document the member simply has no role and no access.
-- Tokens: `AccessResolver` (`RbacAccessResolver`) reads the member's roles when the grant handlers issue a token; `JwtService` writes the claims `roles` (names), `pg` (permission shortcodes) and `scope` (`self`/`any`; with several roles the widest scope wins, so a member should not hold a SELF role with permissions that an ANY role of theirs lacks). `RbacAuthoritiesConverter` (wired in `SecurityConfig`) turns them into authorities `ROLE_<name>` and `<permission>:<scope>` (`profile:view:any`; scope any also grants `:self`). Tokens issued before this change have no such claims and grant nothing until the next refresh.
-- `POST /roles` (`RoleController` → `RoleService`; DTOs `RoleRequest`/`RoleResponse`, entities never leave the service layer) creates a role: `name`, `permissionCodes` (permission shortcodes) and `scope` (`SELF`/`ANY`), 201 with a `RoleResponse` (`name`, `permissionGroups`, `scope` as `self`/`any`, the claim form). `create` is `@Transactional`: a taken name is a 409 `Role Already Exist` (`findByName`, checked first; there is no unique index, so two simultaneous requests could both pass), then `PermissionRepository.findMissing` checks the codes (it also increments `version` on the named permission documents so a concurrent change conflicts inside the transaction) and any unknown code is a 400 (see the role error body below). It needs the `role:update` permission group: the rule is `hasAuthority("role:update:any")`, so the token's scope must be `any` (a `self` scope with `role:update` is a 403).
-- **Role error body (400):** `InvalidRoleRequestException` carries a `RoleRequestErrors` object, not a text. `GlobalExceptionHandler` answers it with a `RoleErrorResponse`: `{"status":400,"message":"Invalid role request","errors":{"invalidRole":"<the role name sent>","invalidRoles":["<unknown role names of a list>"],"invalidPermissionCodes":["zz","yy"]},"timestamp":...}`. Each problem is its own entry and only the entries that apply are present; `invalidPermissionCodes` lists every unknown code. Used by `POST /roles`, `PUT /roles/{roleName}/permission-codes` (`invalidRole`, `invalidPermissionCodes`) and `POST /members/{email}/roles/assign` (`invalidRoles`).
-- `GET /roles` (`RoleController` → `RoleService.list`, 200) lists every role as a `RoleDetailResponse` (`name`, `scope` as `self`/`any`, `permissions` = `PermissionDetail(name, shortcode, description)` for each of the role's codes, `createdAt`, `updatedAt`). One `findAll` on `role` plus one `findByShortcodeIn` on `permissions`; a code with no `permissions` document is left out. No pagination. Needs `role:view` with scope `any`: `hasAuthority("role:view:any")`.
-- `DELETE /roles/{roleName}` (`RoleController` → `RoleService.delete`) deletes a role, 204. Unknown role: 404 `Role not found`; any member still assigned (`member_role`): 409 `Role is assigned to members`. Needs the `role:delete` permission group whatever the scope (`hasAuthority("role:delete:self")`, which scope `any` satisfies too). The check and the delete run in one `@Transactional` (needs a replica set; with `MONGO_TRANSACTIONS_ENABLED=false` it is not protected). There is no guard against a concurrent `assign` (different documents, so no write conflict): a member could be put on a role that is deleted at the same moment (the earlier `RoleRepositoryCustom#touch` guard no longer exists).
-- `POST /members/{email}/roles/assign` (`MemberRoleController` → `MemberRoleService.assign`; body `{"roles": ["EDITOR", "ADMIN"]}`, 200 with `MemberRolesResponse(email, roles)` listing the member's roles afterwards) **replaces all the roles of the member** with the list: `MemberRoleRepository.deleteByMemberIdAndRoleIdNotIn` removes the roles outside the list, then every listed role is upserted into `member_role` (one the member has already stays). All names are checked first and nothing is changed if any is unknown: 400 with `errors.invalidRoles` listing every unknown name (see the role error body). Unknown member: 404 `Member not found`. `roles` is mandatory in the body (`@NotNull`, a missing one is a 400), the controller sends the list de-duplicated, and **an empty list leaves the member with no role.** One `@Transactional`. Same rule as `POST /roles`: `role:update` with scope `any`. There is no endpoint that adds a single role (`POST /members/{email}/roles` was removed).
-- `PUT /roles/{roleName}/permission-codes` (`RolePermissionController` → `RolePermissionService`, a plain class in `service/impl`, no interface; body `{"permissionGroups": ["pv", ...]}` shortcodes, 200 with the `RoleResponse`) **replaces the whole `permissionCodes` of the role** (the request field is still called `permissionGroups`). The service only orchestrates and is `@Transactional` + `@Retryable` (Spring Framework 7 `org.springframework.resilience`, enabled in `config/ResilienceConfig` with an order that puts the retry outside the transaction): `PermissionRepository.findMissing(codes)` finds the unknown codes (and writes the permission documents), then `RoleRepository.replacePermissionsOrThrow` sets the list (idempotent, so retries and double submits are safe). A `TransientDataAccessException` (write conflict) re-runs the whole method, 3 attempts in all, each in its own transaction (`RolePermissionServiceRetryTest` proves it). If the role is gone by the time of the write: 404 `Role not found`. 400 with `errors.invalidRole` and/or `errors.invalidPermissionCodes` (see the role error body). Same rule as `POST /roles`: `role:update` with scope `any`. Needs a replica set (no transaction, no conflict detection, on a standalone MongoDB).
-- `POST /member/deactivate/{email}` (`MemberController` → `MemberService.deactivate`; `MemberService` is an interface in `service/` implemented by `MemberServiceImpl`, holding registration and deactivation) deactivates an account, 204; it needs a token (unlike `/member/register`). `SecurityConfig` requires `account:deactivate:self` (the `account:deactivate` group, either scope); the controller then reads whether the token also has `account:deactivate:any`: **scope any** deactivates any account, **scope self** only the caller's own (the email must equal the token's `sub`, compared normalized; otherwise 403 `You can only deactivate your own account`, decided before the member is looked up). Unknown member: 404 `Member not found`. It sets `Member.deactivatedAt` (`deactivated_at`; missing or null = active, so no migration) with one atomic `$min` (repeat calls keep the first time) and deletes the member's sessions (`SessionRepository.deleteByUserId`), in one transaction. A deactivated member is refused like an unknown email at login (`MemberUserDetailsService` filters them out, so `AuthServiceImpl.login`'s own `active()` check with the message `Account has been deactivated: contact administration` is never reached), at the code exchange and at refresh; access tokens already issued stay valid until they expire. member-service is not told.
-- This service only issues the claims; `../member-service` enforces them (`GET /members` needs `profile:view:any`, see its `CLAUDE.md`). Keep the shortcodes in `PermissionDefinition` in sync with member-service's `RbacAuthoritiesConverter`. The permission groups are enforced by the `SecurityConfig` rules (`hasAuthority`), see the role endpoints above.
+## Registration and member-service
 
-### API docs and actuator
+`MemberServiceImpl.registerUser` is one `@Transactional` method:
 
-- `config/SwaggerConfig` defines the springdoc `OpenAPI` bean (springdoc-openapi-starter-webmvc-ui), so Swagger UI is served by springdoc, but `springdoc.swagger-ui.url=/openapi.yaml` makes it display the hand-written spec below rather than the one generated from the code.
-- `src/main/resources/static/openapi.yaml` is a hand-written OpenAPI 3.0.3 spec covering `/member/*`, `/oauth2/*` and `/auth/*`. Update it when endpoints or DTOs change.
-- `docs/oauth2-pkce-flow.mmd` (raw Mermaid source) and `docs/oauth2-pkce-flow.md` (same diagram in a fenced block, plus the rules the flow enforces) show the OAuth 2.1 PKCE flow as a sequence diagram: User (actor), Client App and auth-service. Only services are participants (no databases or Valkey). Login (password) is shown only as a big block saying the user starts authentication with password; then the code redirect and the token exchange. The diagram covers only the OAuth 2.1 PKCE flow (no member retrieval, refresh or logout). Update both files together when the flow changes. Mermaid pitfalls: `;` splits statements (write `#59;`), `&`, `<` and `>` need `#38;`, `#lt;`, `#gt;`, and the `.mmd` file must have no code fences.
-  - Authorize failure in the diagram: unknown client or redirect URI mismatch is a 400 that is never redirected to the client; other bad parameters are a 302 to the redirect URI with `error`.
-- `docs/login-flow.mmd` and `docs/login-flow.md` show the login flow (User and auth-service, password, ending in the authorization code redirect). Keep it in sync with the Authentication section above and follow the same Mermaid pitfalls.
-- `docs/registration-flow.*` (User, auth-service and member-service, with the member-service call) and `docs/database-schema.*` (Mongo collections as an ER diagram, with indexes and other stores in `docs/database-schema-notes.md`) are further Mermaid docs. Keep the schema in sync with the entities and migrations, and the registration flow with `MemberService`, `MemberServiceClient` and member-service's `MemberController#createMember`.
-- `docs/notification-service-database-schema.mmd` (ER diagram of the notification-service `notification_log` collection) and `docs/notification-service-database-schema-notes.md` (indexes and what is stored) describe the sibling service's database. Keep them in sync with `../notification-service` `model/NotificationLog`.
-- Spring Boot Actuator is enabled with health details always shown (`management.endpoint.health.show-details`).
+1. Normalize the email (`util/EmailNormalizer`), check the password (`PasswordPolicy`), hash it, save the `Member`.
+2. Call member-service's `POST /members` through the Feign client `client/MemberServiceClient` with a
+   `CreateMemberRequest` (`email`, `phoneNo`, `firstName`, `lastName`; never the password or its hash). Base URL
+   `app.member-service.url` (`MEMBER_SERVICE_URL`, default `http://localhost:8081`); connect timeout 2 s, read timeout
+   3 s under `spring.cloud.openfeign.client.config.member-service`. The call is synchronous and carries no token.
+3. Assign the default role `USER` (`Constant.DEFAULT_ROLE`) through `MemberRoleService.assign`.
 
-DTOs live in `dto/request` and `dto/response` (records, constructed by positional args). MapStruct and its `annotationProcessorPaths` are still configured in `pom.xml` but nothing uses them since `MemberMapper` moved to member-service. The compiler plugin's `annotationProcessorPaths` order for Lombok, `lombok-mapstruct-binding` and MapStruct in `pom.xml` is required for both to work, so keep it when editing the build.
+Nothing catches a failure, so the transaction rolls back (on a replica set; on a standalone MongoDB `@Transactional` is
+ignored and the saved member stays). `GlobalExceptionHandler` answers: member-service 409 → 409 "Member Already Exist";
+member-service 503 or no answer (status -1) → 503 "Registration is temporarily unavailable, please try again later";
+any other Feign error → 500; a `DuplicateKeyException` on the email → 409; an unknown `USER` role →
+`InvalidRoleRequestException` → 400 (so the `USER` role must exist). Causes are only logged. There is no retry; a failure
+after member-service accepted the member leaves that member there. `CreateMemberRequest` must stay in sync with
+member-service's.
 
-**Logging:** every class that decides something has an SLF4J `log`. INFO for state changes (registered, password accepted, authorization request/code, session start/rotate/revoke), WARN for refusals and security events (failed login, bad/replayed token, refused refresh, rate limit), DEBUG for request entry and repository outcomes, ERROR for unexpected failures (with the exception). Log ids (`userId`, `clientId`, session id, IP), never secrets or PII: no passwords, codes, tokens, verifier, request id, or email addresses.
+Spring Cloud is on release train 2025.1.3 (Oakwood), which supports Boot 4.1, so the compatibility verifier stays on.
 
-Errors are all handled centrally in `exception/GlobalExceptionHandler`, which maps exceptions to an `ErrorResponse` (status, message, timestamp):
-- Client-facing domain exceptions extend `RuntimeException` and each has an explicit `@ExceptionHandler` in `GlobalExceptionHandler`: `AuthenticationFailedException` 401, `ForbiddenException` 403, and `InvalidPasswordException`, `InvalidGrantException` and `InvalidAuthorizationRequestException` 400 (shared `refuse` helper). **A new domain exception needs its own handler method (or an entry in an existing one).** Its message must be safe to show to clients.
-- `DuplicateKeyException` → 409
-- `FeignException` (the member-service call failed, the registration is rolled back) → 503 (503 or no answer), 409 (`Member Already Exist`) or 500
-- `ConstraintViolationException`, `MethodArgumentNotValidException`, `HandlerMethodValidationException` and unreadable/mistyped requests → 400
+## OAuth 2.1 authorization code + PKCE
 
-### Data integrity is enforced in three layers
+Clients are `OAuthClient` documents (collection `oauth_client`): `clientId`, `name`, `aud` (audiences of its tokens),
+exact-match `redirectUris`, `active`. All clients are public (no secret). There is no API to manage them; insert
+documents directly.
 
-Keep these in sync when changing the `Member` model:
-1. **Bean Validation** annotations on the `Member` entity. `config/MongoValidationConfig` registers a `ValidatingEntityCallback`, so validation runs on every repository save, not only at the controller boundary.
-2. **Mongock migrations** in `migration/` (scanned via `mongock.migration-scan-package` in `application.yaml`, enabled by `@EnableMongock` on `AuthApplication`). `V001` creates the unique index `uk_member_email` on `email`. `V002` adds a `$jsonSchema` validator capping `name` at 25 characters (`V014` moved this to `first_name`/`last_name`). Schema or index changes go in a new `@ChangeUnit` with the next `order` value and a `@RollbackExecution`. Do not edit applied change units.
-3. The unique email index surfaces as `DuplicateKeyException`, which becomes the 409 response. Registration relies on this rather than a pre-check.
+1. **`GET /oauth2/authorize`** (`OAuthController` → `AuthorizationCodeService.authorize`): parameters `response_type=code`,
+   `client_id`, `redirect_uri`, `code_challenge` (43-character base64url), `code_challenge_method=S256` (no `plain`) and
+   an optional `state` (printable ASCII, max 512). An unknown or inactive client, or a redirect URI that is not an
+   exact match, is a 400 and is never redirected to. Other bad parameters are a 302 to the redirect URI with `error`,
+   `error_description`, the `state` and `iss`. A valid request is stored as an `AuthorizationGrant` (collection
+   `oauth_authorization`, status `REQUESTED`) under a random `requestId` for 5 minutes, and the answer is a 302 to
+   `app.oauth.login-url` (`OAUTH_LOGIN_URL`, default this service's `/login`) with `?request_id=`.
+2. **`POST /login`** (`PageController` → `AuthService.login`): the form is a plain browser POST (the 302 with the code
+   must be followed by the browser, which a `fetch` could not do). An unknown or expired request is refused before the
+   member is looked up. After the password is accepted, `complete` turns the grant into a one-time code (60 s; only its
+   SHA-256 is stored; the `requestId` is removed; status `CODE_ISSUED`) and the answer is a 302 to the redirect URI with
+   `code`, `state` (if sent) and `iss` (RFC 9207), built by `ClientRedirects`. Failures are a 303 to
+   `/login?request_id=...&error=invalid|invalid_input|expired` (`LoginError`). There is no second factor.
+3. **`POST /oauth2/token`** (JSON body `TokenRequest` with `grantType`, `clientId`, `code`, `codeVerifier`,
+   `refreshToken`; JSON on purpose, not form-encoded): `TokenExchangeServiceImpl` asks `GrantHandlerFactory` for the
+   handler, calls `validateMandatoryParams` and `handle`. A new grant type is a new `GrantHandler` `@Service`; two
+   handlers for one type fail at startup, an unknown type is a 400. Responses are `Cache-Control: no-store`.
+   - `AuthorizationCodeGrantHandler`: `AuthorizationGrantStore.consumeCode` atomically moves the grant from
+     `CODE_ISSUED` to `USED` (unexpired only), so a code works once. Then `grant.provenBy` checks the client id and the
+     PKCE verifier (`Pkce.matches`), the client must be active and still allow the stored redirect URI, and the member
+     must exist and be active. It then creates the session id, the access JWT and the refresh secret, saves the session
+     (`SessionService.start`, only the refresh secret's hash) and records the `sessionId` on the grant. `handle` is
+     `@Transactional(noRollbackFor = InvalidGrantException.class)`: a rollback would restore the burnt code and allow
+     verifier guessing. A replayed code is a plain 400; nothing is revoked.
+   - `RefreshTokenGrantHandler`: the client must be active; `SessionService.rotateRefreshToken` replaces the hash in one
+     atomic `findAndModify` that matches the presented hash and the client id; the owner must exist and be active (else
+     401). The session's expiry is not extended, and the new access token is capped at it. A refresh token that is
+     unknown, already replaced or another client's is a 400; no session is revoked.
+   - Every refusal of a grant is the same 400 "Invalid Grant Request".
 
-### Transactions
+## Tokens and sessions
 
-`config/MongoConfig` (the single class for all Mongo wiring: client timeouts/tracing, mapping, transactions) registers a `MongoTransactionManager` (majority read/write concern, 5 s commit limit) so `@Transactional` works. MongoDB transactions need a replica set: production has one; a standalone local `mongod` rejects them, so on one run with `MONGO_TRANSACTIONS_ENABLED=false` (the annotations are then ignored).
+- **Access token:** RS256 JWT, 15 minutes (`app.security.jwt.access-token-ttl`), never longer than the session.
+  Claims: `iss` (`app.security.jwt.issuer`), `sub` = the member's email, `iat`, `exp`, `jti`, `aud` = the `aud` list of
+  the client it was issued to, `azp` = the client id, `sid` = session id, `ip` = the IP the session started from (a claim
+  only; requests are not compared with it), `roles` (see RBAC). The decoder (`JwtConfig`) checks signature, expiry,
+  `iss`, and that `aud` contains `app.security.jwt.audience` (`JWT_AUDIENCE`, default `auth-service`). Every client's
+  `aud` list therefore needs `auth-service`, and `member-service` to call that service.
+- **Refresh token:** a random 256-bit secret that names nothing; the session is found by its SHA-256
+  (`Session.refreshTokenHash`). Only hashes are stored. Lifetime `app.security.jwt.refresh-token-ttl` (1 day), which is
+  also the session's lifetime. `TokenResponse(accessToken, tokenType, expiresIn, refreshToken, sessionId)`.
+- **`Session`** (collection `session`): `userId` (the member's Mongo `_id`), `clientId`, `refreshTokenHash`,
+  `createdAt`, `lastUsedAt`, `expiresAt`, `ipAddress`. No token is issued without a session and a registered client.
+- **Logout:** `POST /auth/logout` decodes the bearer token (401 "Invalid or expired access token" if invalid or
+  without `sid`) and deletes that session. Access tokens are checked statelessly, so a revoked session's access token
+  works until it expires; its refresh token stops working at once.
+- Config is `app.security.jwt.*` (`JwtProperties`). Keys are the PEM **contents** of `JWT_PRIVATE_KEY` (PKCS#8) and
+  `JWT_PUBLIC_KEY` (X.509), at least 2048 bits, matching; `config/JwtKeys` parses them and the app does not start
+  without a valid pair. A literal `\n` stands for a line break.
 
-**A method that burns a one-time secret and then throws must be `@Transactional(noRollbackFor = ...)` for that exception** (`AuthorizationCodeGrantHandler.handle` with `InvalidGrantException`). Plain `@Transactional` rolls the burnt code back together with the exception, which would allow verifier guessing. Also keep out of transactions anything that retries after a duplicate-key error (the member-id retry in registration): that error aborts the whole Mongo transaction.
+## Passwords
 
-### Mongo mapping details
+`PasswordPolicy`: 15 to 64 characters, counted in code points, fixed constants (not configuration); every character is
+allowed, no trimming, truncating or normalization, no composition rules. `RegistrationRequest` and `LoginRequest` check
+the same 15 to 64 in UTF-16 units. Hashing is SHA-256, Base64, then BCrypt (`Sha256BcryptPasswordEncoder`), stored as a
+bare `$2a$...` string with no algorithm label; hashes are not migrated between schemes. Login runs through an
+`AuthenticationManager` (`ProviderManager` + `PasswordAuthenticationProvider` + `MemberUserDetailsService`). A member
+without a password or a deactivated one is treated as unknown. Every failure is the same 401 "Invalid email or
+password", and an over-long password is refused before hashing. The response time is not equalized: an unknown email
+answers faster than a wrong password. `RegistrationRequest`, `LoginRequest`, `TokenRequest` and `TokenResponse` redact
+secrets in `toString()`; keep that.
 
-- `config/MongoConnectionCheck` pings MongoDB when the context starts and throws if it is unreachable, so the service refuses to start without a database (bounded by `app.mongo.server-selection-timeout-ms`).
-- `config/MongoConfig` also removes the `_class` type field from stored documents by setting the type mapper to `DefaultMongoTypeMapper(null)`.
-- `Member` maps `phoneNo` to the Mongo field `phone_number`, `firstName`/`lastName` to `first_name`/`last_name`. There is no business `memberId` (removed by `V014`, which also re-keyed sessions to `userId`); `Member.id` (the Mongo ObjectId) is the internal key and the email is the public one. `MemberIdGenerator` stays only because the applied `V004` uses it. The collection is named `member`.
+## RBAC
 
-## Claude Code skills
+- **Collections:** `permissions` (`name` such as `profile:view`, `shortcode`, the readable code roles reference, for example `profile:view`, `description`, timestamps),
+  `role` (`name`, `scope` `SELF` or `ANY`, `permissionCodes` = permission shortcodes, timestamps) and `member_role`
+  (`memberId`, `roleId` as ObjectIds, `createdAt`). `Member` has no roles field. The permission groups in use are `profile:read`,
+  `profile:update`, `profile:view`, `account:deactivate`, `role:view`, `role:update` and `role:delete`. The application
+  does not insert them or any role; those documents must exist in the database.
+- **Token claim:** `RbacAccessResolver` reads the member's roles when a token is issued. `JwtService` writes `roles`, a
+  list of `{role, pgs, scope}` objects (`Access.RoleGrant`), one per role: the role name, the role's `permissionCodes`
+  as stored, and the role's own scope (`self` or `any`). Each role keeps its own scope; a member with no roles gets an
+  empty list.
+- **Authorities:** `RbacAuthoritiesConverter` (set on the `JwtAuthenticationConverter` in `SecurityConfig`) turns each
+  entry into `ROLE_<role>` and, for every `pgs` entry, `<pg>:<scope>`; scope `any` also grants `<pg>:self`. An entry that
+  is not an object, has no role name or has an unknown scope grants nothing. The `@PreAuthorize` rules compare these
+  strings, for example `role:update:any`.
+- **`POST /roles`** (`RoleService.create`, `@Transactional`): `RoleRequest(name, permissionCodes, scope)`; 201
+  `RoleResponse`. A taken name is 409 "Role Already Exist"; unknown codes are a 400 with the role error body below.
+- **`GET /roles`:** every role as `RoleDetailResponse` (`name`, `scope`, `permissions` as `PermissionDetail`,
+  timestamps); no pagination.
+- **`DELETE /roles/{roleName}`:** 204; 404 "Role not found"; 409 "Role is assigned to members" while any `member_role`
+  references it. The check and the delete share one transaction; there is no guard against a concurrent assignment.
+- **`PUT /roles/{roleName}/permission-codes`** (`RolePermissionServiceImpl.replace`): body `{"permissionGroups": [...]}`,
+  replaces all codes of the role, 200 `RoleResponse`; 400 for unknown codes, 404 if the role is gone.
+- **`POST /members/{email}/roles/assign`** (`MemberRoleServiceImpl.assign`): body `{"roles": [...]}` (not empty),
+  **replaces all roles of the member**: roles outside the list are removed and each listed role is upserted. Unknown role
+  names are a 400 and nothing changes; unknown member is 404. 200 `MemberRolesResponse(email, roles)`.
+- **Role error body (400):** `InvalidRoleRequestException` carries a `RoleRequestErrors`, answered as
+  `{"status":400,"message":"Invalid role request","errors":{"invalidRole":"...","invalidRoles":[...],"invalidPermissionCodes":[...]},"timestamp":...}`;
+  only the entries that apply are present.
 
-`.claude/skills/spring-boot-junit-testing/` holds a project skill for writing JUnit 5 tests for Spring Boot. It checks existing tests first, picks the lightest test type (unit, `@WebMvcTest`, `@DataMongoTest`, `@SpringBootTest`), prioritizes by criticality (`@Tag("critical")`), and then writes and runs the tests.
+## Deactivation
+
+`POST /member/deactivate/{email}` needs `account:deactivate:self`; the controller then checks whether the caller also has
+`account:deactivate:any`. With scope `any` any account may be deactivated; with scope `self` the email must equal the
+token's `sub` (normalized), otherwise 403 "You can only deactivate your own account", decided before the member is looked
+up. Unknown member: 404. `MemberRepository.deactivate` sets `Member.deactivatedAt` with one atomic `$min` (repeat calls
+keep the first time) and `SessionService.revokeAll` deletes the member's sessions, in one transaction. A deactivated
+member cannot log in, exchange a code or refresh; access tokens already issued work until they expire. member-service is
+not told.
+
+## Data
+
+- **Collections:** `member` (`email`, `phone_number`, `first_name`, `last_name`, `deactivated_at`, `password_hash`;
+  `Member.id`, the Mongo `_id`, is the internal key, the email the public one), `oauth_client`, `oauth_authorization`,
+  `session`, `permissions`, `role`, `member_role`. `docs/database-schema.md` has the diagram and
+  `docs/database-schema-notes.md` the indexes the collections are expected to have: unique `member.email`, unique
+  `oauth_client.clientId`, unique sparse `oauth_authorization.requestId` and `codeHash`, TTL indexes on
+  `oauth_authorization.expiresAt` and `session.expiresAt`, unique `session.refreshTokenHash`.
+- **Indexes and seed data:** the code declares no indexes (no `@Indexed`) and inserts no data, so the indexes above, the
+  `permissions` documents, the `USER` role and the `oauth_client` documents must already exist in the database. The
+  duplicate-email 409 depends on the unique email index, and abandoned grants and expired sessions are only removed if the
+  TTL indexes exist.
+- **`config/MongoConfig`:** removes the
+  `_class` field from stored documents, and registers a `MongoTransactionManager` (client-default read and write
+  concern, no commit time limit) when `app.mongo.transactions.enabled` is true or missing.
+  Transactions need a replica set; on a standalone MongoDB set `MONGO_TRANSACTIONS_ENABLED=false` and `@Transactional` is
+  ignored.
+- One-time secrets and rotation use atomic `findAndModify` operations (`MongoAuthorizationGrantStore`,
+  `SessionRepositoryImpl`, `MemberRepositoryImpl`), never a read followed by a write. A method that burns a one-time
+  secret and then throws must be `@Transactional(noRollbackFor = ...)` for that exception. Keep anything that retries
+  after a duplicate-key error out of transactions: that error aborts the whole Mongo transaction.
+
+## Errors
+
+`exception/GlobalExceptionHandler` answers with `ErrorResponse(status, message, timestamp)`: `AuthenticationFailedException`
+401, `ForbiddenException` 403, `NotFoundException` and `NoResourceFoundException` 404, `ConflictException` and
+`DuplicateKeyException` 409, `InvalidPasswordException`, `InvalidGrantException`, `InvalidAuthorizationRequestException`,
+validation errors and unreadable requests 400 ("Malformed request"), `InvalidRoleRequestException` 400 with the role
+error body, `FeignException` as described under Registration, anything else a generic 500. **A new domain exception needs
+its own handler.** Messages must be safe to show to clients.
+
+## Tracing, logging, API docs
+
+- Tracing: `spring-boot-micrometer-tracing-opentelemetry` and `feign-micrometer` with no exporter. Trace ids appear in
+  the logs (`[traceId=... spanId=...]`, blank outside a request) and the W3C `traceparent` header is read from incoming
+  requests and sent to member-service.
+- Logging: every deciding class has an SLF4J `log`: INFO for state changes, WARN for refusals and security events, DEBUG
+  for request entry, ERROR for unexpected failures. Log ids (`userId`, `clientId`, session id), never secrets or PII: no
+  passwords, codes, tokens, verifiers, request ids or email addresses.
+- `src/main/resources/static/openapi.yaml` is a hand-written OpenAPI 3.0.3 spec (`/member/*`, `/oauth2/*`, `/auth/*`,
+  `/roles*`, `/members/{email}/roles/assign`) served at `/openapi.yaml` and shown by Swagger UI
+  (`springdoc.swagger-ui.url`); update it when endpoints or DTOs change.
+- `docs/` holds Mermaid diagrams with notes: `oauth2-pkce-flow`, `login-flow`, `registration-flow`, `database-schema`,
+  and the sibling notification-service schema. Update the `.mmd` source and the `.md` together; the `.mmd` files have no
+  code fences, and `;`, `&`, `<` and `>` must be written as `#59;`, `#38;`, `#lt;` and `#gt;`.
+
+## Tests
+
+Tests mirror the main packages. Controller tests are `@WebMvcTest` with `GlobalExceptionHandler` in the
+`@ContextConfiguration` and `@AutoConfigureMockMvc(addFilters = false)`; service tests use Mockito. `SecurityConfigTest`
+exercises the real filter chain against the test-only `ProtectedProbeController` (`/probe`). `AuthApplicationTests` and
+`TracePropagationTest` start the whole application and need no MongoDB (it is only contacted when a query runs). Tests tagged
+`integration` (`MongoAuthorizationGrantStoreTest`, repository tests) need a real MongoDB and are skipped by default.
+Tokens in tests are signed with the throwaway key pair in `src/test/resources/test-keys`, loaded through
+`@TestPropertySource(locations = "classpath:jwt-test.properties")`.
+
+`.claude/skills/` holds project skills: `spring-boot-junit-testing` (writing JUnit 5 tests for Spring Boot) and
+`springboot-engineer`.

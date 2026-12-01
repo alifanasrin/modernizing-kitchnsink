@@ -12,6 +12,7 @@ import org.springframework.data.mongodb.core.query.Query;
 import org.springframework.data.mongodb.core.query.Update;
 
 import java.time.Instant;
+import java.util.Optional;
 
 public class SessionRepositoryImpl implements SessionRepositoryCustom {
 
@@ -28,14 +29,11 @@ public class SessionRepositoryImpl implements SessionRepositoryCustom {
      * not filtered here: the TTL index and the delete at logout remove them from the collection.
      */
     @Override
-    public Session rotateRefreshToken(String clientId, String expectedHash, String newHash, Instant now) {
+    public Optional<Session> rotateRefreshToken(String clientId, String expectedHash, String newHash, Instant now) {
         Query query = new Query(Criteria.where("refreshTokenHash").is(expectedHash).and("clientId").is(clientId));
         Update update = new Update().set("refreshTokenHash", newHash)
                 .set("lastUsedAt", now);
-        Session rotated = mongoTemplate.findAndModify(query, update, FindAndModifyOptions.options().returnNew(true), Session.class);
-        if (rotated == null) {
-            log.debug("no active session holds the presented refresh token for this client");
-        }
-        return rotated;
+       return Optional.ofNullable(mongoTemplate.
+                findAndModify(query, update, FindAndModifyOptions.options().returnNew(true), Session.class));
     }
 }

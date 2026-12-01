@@ -15,6 +15,7 @@ import org.springframework.data.mongodb.core.query.Query;
 import org.springframework.data.mongodb.core.query.Update;
 
 import java.time.Instant;
+import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
@@ -43,9 +44,9 @@ class SessionRepositoryImplTest {
         when(mongo.findAndModify(any(Query.class), any(Update.class), any(FindAndModifyOptions.class), eq(Session.class)))
                 .thenReturn(rotated);
 
-        Session result = repository.rotateRefreshToken("web", "hash-1", "hash-2", NOW);
+        Optional<Session> result = repository.rotateRefreshToken("web", "hash-1", "hash-2", NOW);
 
-        assertThat(result).isSameAs(rotated);
+        assertThat(result).containsSame(rotated);
         ArgumentCaptor<Query> query = ArgumentCaptor.forClass(Query.class);
         ArgumentCaptor<Update> update = ArgumentCaptor.forClass(Update.class);
         ArgumentCaptor<FindAndModifyOptions> options = ArgumentCaptor.forClass(FindAndModifyOptions.class);
@@ -59,10 +60,10 @@ class SessionRepositoryImplTest {
 
     @Test
     @Tag("critical")
-    void rotateRefreshToken_returnsNull_whenNoSessionMatches() {
+    void rotateRefreshToken_returnsEmpty_whenNoSessionMatches() {
         when(mongo.findAndModify(any(Query.class), any(Update.class), any(FindAndModifyOptions.class), eq(Session.class)))
                 .thenReturn(null);
 
-        assertThat(repository.rotateRefreshToken("web", "stale", "hash-2", NOW)).isNull();
+        assertThat(repository.rotateRefreshToken("web", "stale", "hash-2", NOW)).isEmpty();
     }
 }

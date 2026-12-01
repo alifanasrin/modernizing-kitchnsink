@@ -2,11 +2,10 @@ package kitchen.sink.member.controller;
 
 import java.util.Map;
 import kitchen.sink.member.config.OAuthClientProperties;
-import kitchen.sink.member.dto.request.MemberRequest;
-import kitchen.sink.member.dto.response.MemberResponse;
-import kitchen.sink.member.exception.MemberNotFoundException;
-import kitchen.sink.member.service.MemberService;
+import kitchen.sink.member.dto.response.HomePage;
+import kitchen.sink.member.service.HomePageService;
 import org.springframework.security.core.Authentication;
+import org.springframework.security.core.GrantedAuthority;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.stereotype.Controller;
@@ -22,17 +21,15 @@ public class HomeController {
             "unreachable", "The sign-in service could not be reached. Please try again later.",
             "authorize_failed", "Sign-in could not be started. Please try again.",
             "invalid_client", "This application is not registered with the sign-in service.",
-            "token_failed", "Sign-in could not be completed. Please try again.");
-
-    private static final String VIEW_ALL_MEMBERS = "profile:view:any";
-    private static final int PAGE_SIZE = 10;
+            "token_failed", "Sign-in could not be completed. Please try again.",
+            "logout_failed", "An error occurred while logging you out.");
 
     private final OAuthClientProperties oauth;
-    private final MemberService memberService;
+    private final HomePageService homePageService;
 
-    public HomeController(OAuthClientProperties oauth, MemberService memberService) {
+    public HomeController(OAuthClientProperties oauth, HomePageService homePageService) {
         this.oauth = oauth;
-        this.memberService = memberService;
+        this.homePageService = homePageService;
     }
 
     /** Registration needs no OAuth: the browser goes straight to auth-service's hosted register page. */
@@ -49,30 +46,17 @@ public class HomeController {
         return "index";
     }
 
-    /**
-     * The page after signing in (needs a valid token, see SecurityConfig). Only a token with
-     * {@code profile:view:any}, the same authority {@code GET /members} needs, gets the member list; for anyone else
-     * the section is not rendered at all.
-     */
+    /** The page after signing in (needs a valid token, see SecurityConfig); {@link HomePageService} decides what it shows. */
     @GetMapping("/home")
     String home(Authentication authentication, @RequestParam(name = "pageNo", defaultValue = "1") int pageNo,
-                Model model) {
-        if (authentication.getAuthorities().stream().anyMatch(a -> VIEW_ALL_MEMBERS.equalsIgnoreCase(a.getAuthority()))) {
-            model.addAttribute("members", memberService.getMembers(new MemberRequest(Math.max(1, pageNo), PAGE_SIZE)));
-        }
-        // greet the user by name; the token's sub is their email. No member record (or no name): plain heading.
-        try {
-            model.addAttribute("memberName", fullName(memberService.findByEmail(authentication.getName())));
-        } catch (MemberNotFoundException e) {
-            // nothing to show
+                @RequestParam(name = "pageSize", defaultValue = "10") int pageSize, Model model) {
+        HomePage page = homePageService.load(authentication.getName(),
+                authentication.getAuthorities().stream().map(GrantedAuthority::getAuthority).toList(), pageNo, pageSize);
+        model.addAttribute("memberName", page.memberName());
+        if (page.members() != null) {
+            model.addAttribute("pageSize", page.pageSize());
+            model.addAttribute("members", page.members());
         }
         return "home";
-    }
-    private static String fullName(MemberResponse member) {
-        if (member == null) {
-            return null;
-        }
-        String last = member.lastName() == null ? "" : member.lastName().trim();
-        return (member.firstName() + " " + last).trim();
     }
 }

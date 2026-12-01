@@ -10,6 +10,9 @@
 <div class="layout">
 <!--<nav th:replace="~{fragments :: sidebar}"></nav>-->
 <main class="hero">
+  <form method="post" action="/oauth/logout" class="logout">
+    <button type="submit" class="btn">Logout</button>
+  </form>
   <p class="kicker">Backpack Membership</p>
   <h1 th:if="${memberName == null}">You are signed in</h1>
   <h1 th:if="${memberName != null}">You are signed in as <span th:text="${memberName}"></span></h1>
@@ -29,14 +32,24 @@
       </tbody>
     </table>
     <p class="pager" th:unless="${members.data().isEmpty()}">
-      <a th:if="${members.pageNo() > 1}" th:href="@{/home(pageNo=${members.pageNo() - 1})}">Previous</a>
-      <span>Page <span th:text="${members.pageNo()}"></span> of <span th:text="${members.totalPages()}"></span></span>
-      <a th:if="${members.pageNo() < members.totalPages()}" th:href="@{/home(pageNo=${members.pageNo() + 1})}">Next</a>
+      <a th:if="${members.pageNo() > 1}" th:href="@{/home(pageNo=${members.pageNo() - 1}, pageSize=${pageSize})}">Previous</a>
+      <span class="pages" th:with="cur=${members.pageNo()}, total=${T(java.lang.Math).toIntExact(members.totalPages())}">
+        <th:block th:each="n : ${#numbers.sequence(T(java.lang.Math).max(1, cur - 2), T(java.lang.Math).min(total, cur + 2))}">
+          <span th:if="${n == cur}" class="current" th:text="${n}"></span>
+          <a th:unless="${n == cur}" th:href="@{/home(pageNo=${n}, pageSize=${pageSize})}" th:text="${n}"></a>
+        </th:block>
+      </span>
+      <a th:if="${members.pageNo() < members.totalPages()}" th:href="@{/home(pageNo=${members.pageNo() + 1}, pageSize=${pageSize})}">Next</a>
     </p>
+    <form class="page-size" method="get" action="/home" th:unless="${members.data().isEmpty() and members.pageNo() == 1}">
+      <label>Rows per page
+        <select name="pageSize">
+          <option th:each="s : ${T(java.util.List).of(5, 10, 25, 50)}" th:value="${s}" th:text="${s}" th:selected="${s == pageSize}"></option>
+        </select>
+      </label>
+      <button type="submit" class="btn">Apply</button>
+    </form>
   </section>
-  <form method="post" action="/oauth/logout" class="actions">
-    <button type="submit" class="btn">Logout</button>
-  </form>
 </main>
 </div>
 </body>

@@ -4,7 +4,7 @@ import kitchen.sink.demo.dto.response.RoleRequestErrors;
 import kitchen.sink.demo.dto.response.RoleResponse;
 import kitchen.sink.demo.exception.GlobalExceptionHandler;
 import kitchen.sink.demo.exception.InvalidRoleRequestException;
-import kitchen.sink.demo.service.impl.RolePermissionService;
+import kitchen.sink.demo.service.RolePermissionService;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;

@@ -12,9 +12,7 @@ import kitchen.sink.demo.repository.AuthorizationGrantStore;
 import kitchen.sink.demo.repository.MemberRepository;
 import kitchen.sink.demo.repository.OAuthClientRepository;
 import kitchen.sink.demo.service.SessionService;
-import kitchen.sink.demo.security.AccessResolver;
-import kitchen.sink.demo.security.AccessTokenIssuer;
-import kitchen.sink.demo.util.Pkce;
+import kitchen.sink.demo.service.SessionTokenIssuer;
 import kitchen.sink.demo.util.TokenHasher;
 import org.bson.types.ObjectId;
 import org.slf4j.Logger;
@@ -37,22 +35,20 @@ public class AuthorizationCodeGrantHandler implements GrantHandler {
     private final OAuthClientRepository clients;
     private final MemberRepository memberRepository;
     private final SessionService sessionService;
-    private final AccessTokenIssuer accessTokens;
+    private final SessionTokenIssuer tokenIssuer;
     private final JwtProperties jwtProperties;
-    private final AccessResolver accessResolver;
     private final Clock clock;
 
     public AuthorizationCodeGrantHandler(AuthorizationGrantStore grants, OAuthClientRepository clients,
                                          MemberRepository memberRepository, SessionService sessionService,
-                                         AccessTokenIssuer accessTokens, JwtProperties jwtProperties,
-                                         AccessResolver accessResolver, Clock clock) {
+                                         SessionTokenIssuer tokenIssuer, JwtProperties jwtProperties,
+                                         Clock clock) {
         this.grants = grants;
         this.clients = clients;
         this.memberRepository = memberRepository;
         this.sessionService = sessionService;
-        this.accessTokens = accessTokens;
+        this.tokenIssuer = tokenIssuer;
         this.jwtProperties = jwtProperties;
-        this.accessResolver = accessResolver;
         this.clock = clock;
     }
 
@@ -84,8 +80,7 @@ public class AuthorizationCodeGrantHandler implements GrantHandler {
         AuthorizationGrant grant = grants.consumeCode(codeHash, clock.instant())
                 .orElseThrow(() -> new InvalidGrantException(Constant.BAD_GRANT));
 
-        if (!grant.getClientId().equals(request.clientId())
-                || !Pkce.matches(request.codeVerifier(), grant.getCodeChallenge())) {
+        if (!grant.provenBy(request.clientId(), request.codeVerifier())) {
             log.warn("token request refused for client {}", request.clientId());
             throw new InvalidGrantException(Constant.BAD_GRANT);
         }
@@ -107,20 +102,15 @@ public class AuthorizationCodeGrantHandler implements GrantHandler {
 
     /**
      * Creates the access token and the refresh token of a new session. The session id is chosen here because the
-     * access token names it ({@code sid} claim). The refresh token is only a random secret that names nothing. The
-     * audience is the client's aud list and azp its client id. Nothing is stored; the caller saves the session with
-     * {@link IssuedTokens#refreshTokenHash()}.
+     * access token names it ({@code sid} claim). The refresh token is only a random secret that names nothing.
+     * Nothing is stored; the caller saves the session with {@link IssuedTokens#refreshTokenHash()}.
      */
     private IssuedTokens issueTokens(Member member, OAuthClient client, String ipAddress) {
         String sessionId = new ObjectId().toHexString();
         String refreshSecret = TokenHasher.newSecret();
-        Instant now = clock.instant();
         // the session lives as long as a refresh token; the access token is capped at that
-        Instant sessionExpiresAt = now.plus(jwtProperties.refreshTokenTtl());
-        String accessToken = accessTokens.issueAccessToken(member.getEmail(), sessionId, client.getAud(),
-                client.getClientId(), ipAddress, now, sessionExpiresAt, accessResolver.resolve(member));
-        TokenResponse response = new TokenResponse(accessToken, "Bearer",
-                accessTokens.accessTokenTtlSeconds(now, sessionExpiresAt), refreshSecret, sessionId);
+        Instant sessionExpiresAt = clock.instant().plus(jwtProperties.refreshTokenTtl());
+        TokenResponse response = tokenIssuer.issue(member, client, sessionId, refreshSecret, ipAddress, sessionExpiresAt);
         return new IssuedTokens(sessionId, TokenHasher.hash(refreshSecret), sessionExpiresAt, response);
     }
 

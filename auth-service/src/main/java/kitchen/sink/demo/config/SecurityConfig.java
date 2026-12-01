@@ -5,6 +5,7 @@ import kitchen.sink.demo.security.RestAuthenticationHandlers;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
+import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
 import org.springframework.security.config.http.SessionCreationPolicy;
@@ -26,6 +27,7 @@ import java.util.List;
  * else (for example {@code POST /auth/logout}) needs a valid access token.
  */
 @Configuration
+@EnableMethodSecurity
 public class SecurityConfig {
 
     /** The hosted pages, the authorize step and their static files. */
@@ -80,15 +82,7 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.GET, PUBLIC_GET).permitAll()
                         .requestMatchers(HttpMethod.POST, PUBLIC_POST).permitAll()
                         .requestMatchers(PUBLIC_ANY_METHOD).permitAll()
-                        // RBAC: roles are managed with the role:update permission group (see RbacAuthoritiesConverter)
-                        .requestMatchers(HttpMethod.POST, "/roles", "/members/*/roles/assign").hasAuthority("role:update:any")
-                        .requestMatchers(HttpMethod.PUT, "/roles/*/permission-codes").hasAuthority("role:update:any")
-                        // deactivating an account needs the account:deactivate group; the controller then checks self vs any scope
-                        .requestMatchers(HttpMethod.POST, "/member/deactivate/*").hasAuthority("account:deactivate:self")
-                        // listing roles needs the role:view group with scope any
-                        .requestMatchers(HttpMethod.GET, "/roles").hasAuthority("role:view:any")
-                        // deleting a role needs the role:delete group whatever its scope: ":self" is also granted by scope any
-                        .requestMatchers(HttpMethod.DELETE, "/roles/*").hasAuthority("role:delete:self")
+                        // permission rules are @PreAuthorize annotations on the controller methods (method security)
                         .anyRequest().authenticated())
                 // 401/403 are written as ErrorResponse JSON, both for bad tokens and for missing ones
                 .oauth2ResourceServer(oauth -> oauth
@@ -97,8 +91,8 @@ public class SecurityConfig {
                         .authenticationEntryPoint(RestAuthenticationHandlers.entryPoint())
                         .accessDeniedHandler(RestAuthenticationHandlers.accessDeniedHandler()))
                 .exceptionHandling(e -> e
-                        .authenticationEntryPoint(RestAuthenticationHandlers.entryPoint())
-                        .accessDeniedHandler(RestAuthenticationHandlers.accessDeniedHandler()));
+                        .authenticationEntryPoint(RestAuthenticationHandlers.entryPoint()));
+//                        .accessDeniedHandler(RestAuthenticationHandlers.accessDeniedHandler()));
         return http.build();
     }
 }

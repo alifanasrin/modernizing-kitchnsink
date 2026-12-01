@@ -5,36 +5,40 @@ import kitchen.sink.demo.dto.response.RoleResponse;
 import kitchen.sink.demo.entity.Permission;
 import kitchen.sink.demo.entity.Role;
 import kitchen.sink.demo.exception.InvalidRoleRequestException;
+import kitchen.sink.demo.exception.NotFoundException;
+import kitchen.sink.demo.mapper.RoleMapper;
 import kitchen.sink.demo.repository.PermissionRepository;
 import kitchen.sink.demo.repository.RoleRepository;
-import kitchen.sink.demo.constant.Constant;
+import kitchen.sink.demo.service.RolePermissionService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.dao.TransientDataAccessException;
-import org.springframework.resilience.annotation.Retryable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Clock;
-import java.util.*;
+import java.util.Collection;
+import java.util.List;
+import java.util.Set;
+import java.util.stream.Collectors;
 
 /**
  * Replaces the permission groups of a role. It only orchestrates: the repositories hold the MongoDB specifics. The
- * transaction and the retry live here: a write conflict (a transient data access error, for example with a concurrent
- * change of the same permission or role) makes the whole transaction run again, up to 3 attempts, each in its own
- * transaction (see {@code ResilienceConfig} for the ordering). The replace is idempotent, so a retry or a double
- * submit ends in the same state.
+ * transaction lives here; there is no automatic retry, so a write conflict surfaces as an error and the caller may
+ * repeat the request. The replace is idempotent, so a repeat or a double submit ends in the same state.
  */
 @Service
-public class RolePermissionService {
+public class RolePermissionServiceImpl implements RolePermissionService {
 
-    private static final Logger log = LoggerFactory.getLogger(RolePermissionService.class);
+    private static final Logger log = LoggerFactory.getLogger(RolePermissionServiceImpl.class);
 
     private final RoleRepository roles;
     private final PermissionRepository permissionRepository;
+    private final RoleMapper roleMapper;
     private final Clock clock;
 
-    public RolePermissionService(RoleRepository roles, PermissionRepository permissions, Clock clock) {
+    public RolePermissionServiceImpl(RoleRepository roles, PermissionRepository permissions, RoleMapper roleMapper,
+                                     Clock clock) {
+        this.roleMapper = roleMapper;
         this.roles = roles;
         this.permissionRepository = permissions;
         this.clock = clock;
@@ -45,22 +49,27 @@ public class RolePermissionService {
      * are removed. Refused with 400 ({@code invalidPermissionCodes}, every unknown code) if any code does not exist,
      * and with 404 {@code Role not found} if no role has this name (found and updated in one atomic write).
      */
-    @Retryable(includes = TransientDataAccessException.class, maxRetries = 2, delay = 50, jitter = 50)
     @Transactional
     public RoleResponse replace(String roleName, List<String> permissionGroups) {
         RoleRequestErrors errors = new RoleRequestErrors();
         List<String> codes = permissionGroups.stream().distinct().toList();
-        errors.invalidPermissionCodes(permissionRepository.findMissing(codes));
+        errors.invalidPermissionCodes(missingPermGroup(codes, permissionRepository.findByShortcodeIn(codes)));
         if (errors.hasErrors()) {
             log.warn("replace permission groups refused: {}", errors);
             throw new InvalidRoleRequestException(errors);
         }
-        Role role = roles.replacePermissionsOrThrow(roleName, codes, clock.instant());
+        Role role = roles.replacePermissions(roleName, codes, clock.instant());
+        if(role==null){
+            throw NotFoundException.role();
+        }
         log.info("role {} now has {} permission group(s)", roleName, codes.size());
-        List<Permission> permissions = permissionRepository.findByShortcodeIn(role.getPermissionCodes());
-        List<String> permissionList = new ArrayList<>();
-        permissions.forEach(per ->permissionList.add(per.getName()));
-        return new RoleResponse(role.getName(), permissionList, role.getScope().claim());
+        return roleMapper.toResponse(role, permissionRepository.findByShortcodeIn(role.getPermissionCodes()));
+    }
+
+    /** The requested codes that no permission in {@code existing} has, in the order requested. */
+    private static List<String> missingPermGroup(List<String> requested, Collection<Permission> existing) {
+        Set<String> found = existing.stream().map(Permission::getShortcode).collect(Collectors.toSet());
+        return requested.stream().filter(code -> !found.contains(code)).toList();
     }
 
 }

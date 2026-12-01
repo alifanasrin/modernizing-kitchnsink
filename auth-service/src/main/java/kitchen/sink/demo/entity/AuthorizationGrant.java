@@ -1,5 +1,6 @@
 package kitchen.sink.demo.entity;
 
+import kitchen.sink.demo.util.Pkce;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import org.springframework.data.annotation.Id;
@@ -51,6 +52,11 @@ public class AuthorizationGrant {
 
     private Instant createdAt;
     private Instant expiresAt;
+
+    /** Tells whether the code was issued to this client and the PKCE verifier matches the challenge it committed to. */
+    public boolean provenBy(String requestingClientId, String codeVerifier) {
+        return clientId.equals(requestingClientId) && Pkce.matches(codeVerifier, codeChallenge);
+    }
 
     public enum Status {
         /** Created by the authorization endpoint, waiting for the password. */

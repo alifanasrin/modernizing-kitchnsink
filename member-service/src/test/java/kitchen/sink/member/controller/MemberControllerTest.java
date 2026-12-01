@@ -8,6 +8,7 @@ import kitchen.sink.member.exception.MemberAlreadyExistsException;
 import kitchen.sink.member.exception.GlobalExceptionHandler;
 import kitchen.sink.member.exception.MemberNotFoundException;
 import kitchen.sink.member.service.MemberService;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -15,6 +16,9 @@ import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
+import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
 import org.springframework.test.context.ContextConfiguration;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.http.MediaType;
@@ -44,11 +48,22 @@ class MemberControllerTest {
     @MockitoBean
     MemberService memberService;
 
+    @AfterEach
+    void clearSecurityContext() {
+        SecurityContextHolder.clearContext();
+    }
+
+    /** Filters are off in this test, so the caller the controller sees ({@code @AuthenticationPrincipal}) is set here. */
+    private static void signedInAs(String email) {
+        Jwt jwt = Jwt.withTokenValue("token").header("alg", "RS256").subject(email).build();
+        SecurityContextHolder.getContext().setAuthentication(new JwtAuthenticationToken(jwt));
+    }
+
     @Test
     void shouldReturn200WithPagedMembers_whenParamsAreProvided() throws Exception {
         when(memberService.getMembers(new MemberRequest(2, 5))).thenReturn(
                 new PaginatedResponse<>(
-                        List.of(new MemberResponse("Ann", "Lee", "1234567890", "ann@example.com")), 5, 2, 11, 3));
+                        List.of(new MemberResponse("Ann", "Lee", "1234567890", "ann@example.com", "Ann Lee")), 5, 2, 11, 3));
 
         mockMvc.perform(get("/members").param("pageNo", "2").param("pageSize", "5"))
                 .andExpect(status().isOk())
@@ -103,9 +118,11 @@ class MemberControllerTest {
     @Tag("critical")
     void me_returnsTheMemberWhoseEmailIsTheTokenSubject() throws Exception {
         when(memberService.findByEmail("ann@example.com"))
-                .thenReturn(new MemberResponse("Ann", "Lee", "1234567890", "ann@example.com"));
+                .thenReturn(new MemberResponse("Ann", "Lee", "1234567890", "ann@example.com", "Ann Lee"));
 
-        mockMvc.perform(get("/members/me").principal(() -> "ann@example.com"))
+        signedInAs("ann@example.com");
+
+        mockMvc.perform(get("/members/me"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.firstName").value("Ann"))
                 .andExpect(jsonPath("$.lastName").value("Lee"))
@@ -119,7 +136,9 @@ class MemberControllerTest {
         when(memberService.findByEmail("test1@example.com"))
                 .thenThrow(new MemberNotFoundException("Member not found"));
 
-        mockMvc.perform(get("/members/me").principal(() -> "test1@example.com"))
+        signedInAs("test1@example.com");
+
+        mockMvc.perform(get("/members/me"))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.status").value(404))
                 .andExpect(jsonPath("$.message").value("Member not found"));
@@ -133,7 +152,7 @@ class MemberControllerTest {
     void shouldReturn201AndPassRequestToService_whenRequestIsValid() throws Exception {
         CreateMemberRequest request = new CreateMemberRequest("Ann@Example.com", "1234567890", "Ann", "Lee");
         when(memberService.createMember(request))
-                .thenReturn(new MemberResponse("Ann", "Lee", "1234567890", "ann@example.com"));
+                .thenReturn(new MemberResponse("Ann", "Lee", "1234567890", "ann@example.com", "Ann Lee"));
 
         mockMvc.perform(post("/members").contentType(MediaType.APPLICATION_JSON).content(NEW_MEMBER))
                 .andExpect(status().isCreated())

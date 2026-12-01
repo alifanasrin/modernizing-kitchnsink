@@ -10,9 +10,7 @@ public interface RoleRepositoryCustom {
 
     /**
      * Replaces the whole permission group (shortcode) list of the role with this name (one atomic update) and returns
-     * the role as it is afterwards.
-     *
-     * @throws kitchen.sink.demo.exception.NotFoundException if no role has this name
+     * the role as it is afterwards, or null if no role has this name.
      */
-    Role replacePermissionsOrThrow(String roleName, java.util.List<String> permissionCodes, Instant now);
+    Role replacePermissions(String roleName, java.util.List<String> permissionCodes, Instant now);
 }

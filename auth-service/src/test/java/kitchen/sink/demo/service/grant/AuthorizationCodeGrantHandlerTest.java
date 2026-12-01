@@ -56,9 +56,11 @@ class AuthorizationCodeGrantHandlerTest {
 
     @BeforeEach
     void setUp() {
-        service = new AuthorizationCodeGrantHandler(grants, clients, members, sessions, accessTokens,
+        service = new AuthorizationCodeGrantHandler(grants, clients, members, sessions,
+                new kitchen.sink.demo.service.impl.SessionTokenIssuerImpl(accessTokens, accessResolver,
+                        Clock.fixed(NOW, ZoneOffset.UTC)),
                 new kitchen.sink.demo.config.JwtProperties(null, null, "iss", null, java.time.Duration.ofMinutes(15), java.time.Duration.ofDays(7)),
-                accessResolver, Clock.fixed(NOW, ZoneOffset.UTC));
+                Clock.fixed(NOW, ZoneOffset.UTC));
     }
 
     private static TokenRequest request(String verifier) {
@@ -85,7 +87,7 @@ class AuthorizationCodeGrantHandlerTest {
         org.springframework.test.util.ReflectionTestUtils.setField(member, "id", "ABCD2345");
         when(members.findById("ABCD2345")).thenReturn(Optional.of(member));
         kitchen.sink.demo.security.Access access = new kitchen.sink.demo.security.Access(
-                java.util.List.of("USER"), java.util.List.of("pr"), kitchen.sink.demo.enumeration.Scope.SELF);
+                java.util.List.of(new kitchen.sink.demo.security.Access.RoleGrant("USER", java.util.List.of("profile:read"), "self")));
         when(accessResolver.resolve(member)).thenReturn(access);
         when(accessTokens.issueAccessToken(eq("ann@example.com"), anyString(), eq(java.util.List.of("api", "billing")), eq("spa"), eq("1.2.3.4"), eq(NOW),
                 eq(NOW.plus(java.time.Duration.ofDays(7))), eq(access))).thenReturn("jwt");

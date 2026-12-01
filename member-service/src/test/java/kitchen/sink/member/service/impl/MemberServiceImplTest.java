@@ -66,7 +66,7 @@ class MemberServiceImplTest {
     @Test
     void shouldReturnOneBasedPagingMetadata_whenMembersExist() {
         List<Member> members = List.of(ann());
-        List<MemberResponse> responses = List.of(new MemberResponse("Ann", "Lee", "1234567890", "ann@example.com"));
+        List<MemberResponse> responses = List.of(new MemberResponse("Ann", "Lee", "1234567890", "ann@example.com", "Ann Lee"));
         when(memberRepository.findAllByOrderByLastNameAscFirstNameAsc(any(Pageable.class)))
                 .thenReturn(new PageImpl<>(members, PageRequest.of(1, 5), 11));
 
@@ -100,7 +100,7 @@ class MemberServiceImplTest {
 
         MemberResponse result = service.findByEmail(" Ann@Example.COM ");
 
-        assertThat(result).isEqualTo(new MemberResponse("Ann", "Lee", "1234567890", "ann@example.com"));
+        assertThat(result).isEqualTo(new MemberResponse("Ann", "Lee", "1234567890", "ann@example.com", "Ann Lee"));
     }
 
     @Test
@@ -124,7 +124,7 @@ class MemberServiceImplTest {
 
         MemberResponse created = service.createMember(newMember());
 
-        assertThat(created).isEqualTo(new MemberResponse("Ann", "Lee", "1234567890", "ann@example.com"));
+        assertThat(created).isEqualTo(new MemberResponse("Ann", "Lee", "1234567890", "ann@example.com", "Ann Lee"));
         verify(memberRepository).save(expected);
     }
 

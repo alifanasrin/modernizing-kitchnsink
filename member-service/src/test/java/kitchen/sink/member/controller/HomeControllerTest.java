@@ -3,7 +3,7 @@ package kitchen.sink.member.controller;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import kitchen.sink.member.config.OAuthClientProperties;
-import kitchen.sink.member.service.MemberService;
+import kitchen.sink.member.service.HomePageService;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
@@ -16,13 +16,13 @@ import org.springframework.ui.Model;
 class HomeControllerTest {
 
     @Mock
-    MemberService memberService;
+    HomePageService homePageService;
 
     final OAuthClientProperties properties = new OAuthClientProperties("client", "http://localhost:8081/oauth/callback",
             "http://auth/oauth2/authorize", "http://auth/oauth2/token", "http://auth/register", "http://auth/auth/logout");
 
     HomeController controller() {
-        return new HomeController(properties, memberService);
+        return new HomeController(properties, homePageService);
     }
 
     @Test
@@ -44,7 +44,7 @@ class HomeControllerTest {
 
     @Test
     void welcome_showsAMessageForEveryCodeTheOAuthFlowCanProduce() {
-        for (String code : new String[] {"unreachable", "authorize_failed", "invalid_client", "token_failed"}) {
+        for (String code : new String[] {"unreachable", "authorize_failed", "invalid_client", "token_failed", "logout_failed"}) {
             Model model = new ExtendedModelMap();
             controller().welcome(code, model);
             assertThat((String) model.getAttribute("error")).as(code).isNotBlank()

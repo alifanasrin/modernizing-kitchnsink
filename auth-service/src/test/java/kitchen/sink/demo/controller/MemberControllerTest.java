@@ -42,26 +42,26 @@ class MemberControllerTest {
     MockMvc mockMvc;
 
     @MockitoBean
-    MemberService registrationService;
+    MemberService memberService;
 
     @Test
     @Tag("critical")
     void shouldReturn200WithMessage_whenRequestIsValid() throws Exception {
-        when(registrationService.registerUser(any(RegistrationRequest.class)))
+        when(memberService.registerUser(any(RegistrationRequest.class)))
                 .thenReturn(new RegistrationResponse("Registered"));
 
         mockMvc.perform(post("/member/register").contentType(MediaType.APPLICATION_JSON).content(VALID_BODY))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.message").value("Registered"));
 
-        verify(registrationService).registerUser(
+        verify(memberService).registerUser(
                 new RegistrationRequest("Ann", "Lee", "ann@example.com", "1234567890", "s3cretPassphrase15"));
     }
 
     @Test
     @Tag("critical")
     void shouldReturn409_whenEmailAlreadyExists() throws Exception {
-        when(registrationService.registerUser(any(RegistrationRequest.class)))
+        when(memberService.registerUser(any(RegistrationRequest.class)))
                 .thenThrow(new DuplicateKeyException("duplicate"));
 
         mockMvc.perform(post("/member/register").contentType(MediaType.APPLICATION_JSON).content(VALID_BODY))
@@ -80,7 +80,7 @@ class MemberControllerTest {
     @Test
     @Tag("critical")
     void shouldReturn409_whenMemberServiceAlreadyHasTheEmail() throws Exception {
-        when(registrationService.registerUser(any(RegistrationRequest.class))).thenThrow(feignError(409));
+        when(memberService.registerUser(any(RegistrationRequest.class))).thenThrow(feignError(409));
 
         mockMvc.perform(post("/member/register").contentType(MediaType.APPLICATION_JSON).content(VALID_BODY))
                 .andExpect(status().isConflict())
@@ -90,7 +90,7 @@ class MemberControllerTest {
     @Test
     @Tag("critical")
     void shouldReturn503InTheUsualErrorBody_whenMemberServiceIsUnavailable() throws Exception {
-        when(registrationService.registerUser(any(RegistrationRequest.class))).thenThrow(feignError(503));
+        when(memberService.registerUser(any(RegistrationRequest.class))).thenThrow(feignError(503));
 
         mockMvc.perform(post("/member/register").contentType(MediaType.APPLICATION_JSON).content(VALID_BODY))
                 .andExpect(status().isServiceUnavailable())
@@ -100,7 +100,7 @@ class MemberControllerTest {
 
     @Test
     void shouldReturn500InTheUsualErrorBody_whenMemberServiceFails() throws Exception {
-        when(registrationService.registerUser(any(RegistrationRequest.class))).thenThrow(feignError(500));
+        when(memberService.registerUser(any(RegistrationRequest.class))).thenThrow(feignError(500));
 
         mockMvc.perform(post("/member/register").contentType(MediaType.APPLICATION_JSON).content(VALID_BODY))
                 .andExpect(status().isInternalServerError())
@@ -137,7 +137,7 @@ class MemberControllerTest {
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.status").value(400));
 
-        verify(registrationService, never()).registerUser(any());
+        verify(memberService, never()).registerUser(any());
     }
 
     @Test
@@ -145,7 +145,7 @@ class MemberControllerTest {
         mockMvc.perform(post("/member/register").contentType(MediaType.APPLICATION_JSON))
                 .andExpect(status().isBadRequest());
 
-        verify(registrationService, never()).registerUser(any());
+        verify(memberService, never()).registerUser(any());
     }
 
     private static TestingAuthenticationToken caller(String... authorities) {
@@ -159,7 +159,7 @@ class MemberControllerTest {
                         .principal(caller("account:deactivate:any", "account:deactivate:self")))
                 .andExpect(status().isNoContent());
 
-        verify(registrationService).deactivate("bob@example.com", "ann@example.com", true);
+        verify(memberService).deactivate("bob@example.com", "ann@example.com", true);
     }
 
     @Test
@@ -169,14 +169,14 @@ class MemberControllerTest {
                         .principal(caller("account:deactivate:self")))
                 .andExpect(status().isNoContent());
 
-        verify(registrationService).deactivate("ann@example.com", "ann@example.com", false);
+        verify(memberService).deactivate("ann@example.com", "ann@example.com", false);
     }
 
     @Test
     @Tag("critical")
     void deactivate_returns403_whenTheServiceRefusesAnotherAccount() throws Exception {
         doThrow(new ForbiddenException("You can only deactivate your own account"))
-                .when(registrationService).deactivate("bob@example.com", "ann@example.com", false);
+                .when(memberService).deactivate("bob@example.com", "ann@example.com", false);
 
         mockMvc.perform(post("/member/deactivate/{email}", "bob@example.com").principal(caller("account:deactivate:self")))
                 .andExpect(status().isForbidden())
@@ -186,7 +186,7 @@ class MemberControllerTest {
     @Test
     void deactivate_returns404_whenThereIsNoSuchMember() throws Exception {
         doThrow(new NotFoundException("Member not found"))
-                .when(registrationService).deactivate("nobody@example.com", "ann@example.com", true);
+                .when(memberService).deactivate("nobody@example.com", "ann@example.com", true);
 
         mockMvc.perform(post("/member/deactivate/{email}", "nobody@example.com").principal(caller("account:deactivate:any")))
                 .andExpect(status().isNotFound())

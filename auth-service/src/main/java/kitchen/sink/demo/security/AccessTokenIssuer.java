@@ -15,14 +15,8 @@ public interface AccessTokenIssuer {
     /** Name of the claim that carries the client IP address the session was started from. */
     String IP_CLAIM = "ip";
 
-    /** Claim with the member's role names. */
+    /** Claim with the member's roles, each {@code {role, pgs: [permission names], scope: self|any}}; see {@link Access}. */
     String ROLES_CLAIM = "roles";
-
-    /** Claim with the shortcodes of the member's permission groups. */
-    String PERMISSION_GROUPS_CLAIM = "pg";
-
-    /** Claim with the scope of the member's roles ({@code self} or {@code any}). */
-    String SCOPE_CLAIM = "scope";
 
     /** Creates a token without roles or permissions. */
     default String issueAccessToken(String email, String sessionId, List<String> audience, String clientId,
@@ -35,7 +29,7 @@ public interface AccessTokenIssuer {
      * list of the client) becomes the {@code aud} claim; without one the token has no {@code aud} and is refused by
      * the decoder. {@code clientId} becomes the {@code azp} claim. The token never outlives its session: it expires at the earlier of
      * {@code now + access token ttl} and {@code sessionExpiresAt}. {@code access} becomes the
-     * {@code roles}, {@code pg} and {@code scope} claims.
+     * {@code roles} claim.
      */
     String issueAccessToken(String email, String sessionId, List<String> audience, String clientId,
                             String ipAddress, Instant now,

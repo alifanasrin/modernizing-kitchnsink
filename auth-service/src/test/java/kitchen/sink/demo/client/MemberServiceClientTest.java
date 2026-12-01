@@ -52,7 +52,6 @@ class MemberServiceClientTest {
 
     @DynamicPropertySource
     static void props(DynamicPropertyRegistry registry) {
-        registry.add("spring.cloud.compatibility-verifier.enabled", () -> "false");
         registry.add("app.member-service.url", () -> "http://localhost:" + server.getAddress().getPort());
     }
 

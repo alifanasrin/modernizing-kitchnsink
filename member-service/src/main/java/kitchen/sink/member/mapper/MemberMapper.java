@@ -1,6 +1,7 @@
 package kitchen.sink.member.mapper;
 
 import kitchen.sink.member.dto.request.CreateMemberRequest;
+import kitchen.sink.member.dto.response.MemberResponse;
 import kitchen.sink.member.entity.Member;
 import org.mapstruct.Mapper;
 import org.mapstruct.Mapping;
@@ -12,4 +13,8 @@ public interface MemberMapper {
     @Mapping(target = "id", ignore = true)
     @Mapping(target = "email", expression = "java(EmailNormalizer.normalize(request.email()))")
     Member toEntity(CreateMemberRequest request);
+
+    /** Builds the response from a member; only these fields ever leave the service. */
+    @Mapping(target = "fullName", expression = "java(member.firstName() + \" \" + member.lastName())")
+    MemberResponse toResponse(Member member);
 }

@@ -39,10 +39,10 @@ public final class TestTokens {
         return token(ISSUER, List.of("other-api", AUDIENCE), Instant.now(), Duration.ofMinutes(15), PRIVATE, PUBLIC);
     }
 
-    /** A valid token carrying the RBAC claims: roles, permission group shortcodes and scope ("self" or "any"). */
-    public static String withAccess(List<String> roles, List<String> permissionGroups, String scope) {
+    /** A valid token whose {@code roles} claim holds one {@code {role, pgs, scope}} entry. */
+    public static String withAccess(String role, String scope, String... pgs) {
         return token(ISSUER, List.of(AUDIENCE), Instant.now(), Duration.ofMinutes(15), PRIVATE, PUBLIC,
-                roles, permissionGroups, scope);
+                List.of(java.util.Map.of("role", role, "pgs", List.of(pgs), "scope", scope)));
     }
 
     /** A token with the given issuer, audience and lifetime, signed with the trusted test key. */
@@ -65,12 +65,12 @@ public final class TestTokens {
 
     private static String token(String issuer, List<String> audience, Instant issuedAt, Duration ttl,
                                 RSAPrivateKey privateKey, RSAPublicKey publicKey) {
-        return token(issuer, audience, issuedAt, ttl, privateKey, publicKey, null, null, null);
+        return token(issuer, audience, issuedAt, ttl, privateKey, publicKey, null);
     }
 
     private static String token(String issuer, List<String> audience, Instant issuedAt, Duration ttl,
                                 RSAPrivateKey privateKey, RSAPublicKey publicKey,
-                                List<String> roles, List<String> permissionGroups, String scope) {
+                                List<java.util.Map<String, Object>> roles) {
         RSAKey jwk = new RSAKey.Builder(publicKey).privateKey(privateKey).build();
         NimbusJwtEncoder encoder = new NimbusJwtEncoder(new ImmutableJWKSet<>(new JWKSet(jwk)));
         JwtClaimsSet.Builder claims = JwtClaimsSet.builder()
@@ -84,7 +84,7 @@ public final class TestTokens {
             claims.audience(audience);
         }
         if (roles != null) {
-            claims.claim("roles", roles).claim("pg", permissionGroups).claim("scope", scope);
+            claims.claim("roles", roles);
         }
         return encoder.encode(JwtEncoderParameters.from(JwsHeader.with(SignatureAlgorithm.RS256).build(), claims.build()))
                 .getTokenValue();

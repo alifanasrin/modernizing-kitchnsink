@@ -2,6 +2,7 @@ package kitchen.sink.member.controller;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -9,6 +10,7 @@ import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import jakarta.servlet.http.Cookie;
@@ -194,6 +196,20 @@ class OAuthControllerTest {
         verify(oauth).logout("access");
         assertThat(cookie(result, "access-token")).contains("access-token=;", "Max-Age=0", "Path=/", "HttpOnly");
         assertThat(cookie(result, "refresh-token")).contains("refresh-token=;", "Max-Age=0", "Path=/", "HttpOnly");
+    }
+
+    @Test
+    void logout_whenAuthServiceFails_returnsAnError_withoutRedirect_andKeepsCookies() throws Exception {
+        doThrow(new OAuthClientException("logout_failed", "refused")).when(oauth).logout("access");
+
+        MvcResult result = mockMvc.perform(post("/oauth/logout")
+                        .cookie(new Cookie("access-token", "access"), new Cookie("refresh-token", "refresh")))
+                .andExpect(status().isBadGateway())
+                .andExpect(header().doesNotExist("Location"))
+                .andExpect(jsonPath("$.message").value("An error occurred while logging you out."))
+                .andReturn();
+
+        assertThat(result.getResponse().getHeaders("Set-Cookie")).isEmpty();
     }
 
     @Test
